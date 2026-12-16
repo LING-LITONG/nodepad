@@ -18,6 +18,8 @@ cargo build --release --locked
 
 仓库包含手动触发的 [Windows prototype 工作流](../.github/workflows/windows.yml)。如在 GitHub 托管且默认分支已包含该工作流，可在 Actions 中手动运行。测试与构建成功后，工作流将 `nodepad.exe` 存为 `nodepad-windows-x64-prototype` 构建产物。仍需按 [Windows 原型验收清单](plans/2026-12-16-快速打开与编辑文本.md#windows-原型验收)单独验证桌面操作。
 
+[Cargo 目标配置](../.cargo/config.toml)为 `x86_64-pc-windows-msvc` 启用 `+crt-static`。运行库静态链接，窗口仍使用 Windows 系统的 DirectWrite、Direct3D 11 和 ICU 等组件。
+
 ## Ubuntu 24.04 开发与测试
 
 本次在已有编译工具和图形运行库的容器中使用 Rust 1.100.1。容器基础镜像未预装 Rust，可按 [Rust 安装说明](https://rustup.rs/)安装稳定版。若新终端找不到 Cargo，先运行 `. "$HOME/.cargo/env"`。以下命令补充常用构建依赖。
@@ -42,9 +44,32 @@ cargo check --locked --all-targets --target x86_64-pc-windows-msvc
 
 这项检查不会生成 Windows 可执行文件。Windows 发布版还需要编译 Direct3D 着色器并链接程序。
 
+## 交叉构建与试用包验证
+
+2026-12-16 在 Ubuntu 上使用 Rust 1.100.1、LLVM 18、Windows SDK 10.0.26100.3916 和 MSVC 14.44.35207 的 x64 库。准备好上面的 Rust 目标后，还需要以下输入。
+
+- 将 Windows SDK 的 UM、UCRT 及 MSVC x64 库放在链接器可查找的目录中。Linux 区分文件名大小写，注意库名和调试符号文件名。
+- 用与 `Cargo.lock` 一致的 `gpui_renderer_d3d11` 的 `src/shaders.hlsl`。可从相同源码的 Windows 发布构建中取出 16 个 `.cso`，也可按该包 `build.rs` 的模块列表用 SDK 的 `fxc.exe` 编译。本次在 Wine 下运行 `fxc.exe`，对每个模块分别以 `<模块>_vertex`、`<模块>_fragment` 为入口，使用 `vs_4_1`、`ps_4_1` 和 `/O3`，输出 `<模块>_vs.cso` 和 `<模块>_ps.cso`。
+
+以下示例中的目录需替换为实际绝对路径。在已有图形会话、Wine 和相应编译工具的环境中执行。
+
+```sh
+export LIB=/path/to/x64-libs
+export GPUI_SHADERS_DIR=/path/to/shaders
+export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=lld-link
+export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER=/path/to/wine64
+cargo test --locked --target x86_64-pc-windows-msvc
+cargo build --release --locked --target x86_64-pc-windows-msvc
+llvm-readobj --file-headers --coff-imports target/x86_64-pc-windows-msvc/release/nodepad.exe
+```
+
+发布前检查 PE 头为 AMD64 和 Windows GUI、导入表无动态 VC++ 运行库、全部 16 份着色器字节码已嵌入。此次手工打包只包含 `nodepad.exe`、UTF-8 BOM 与 CRLF 格式的 `周五 待办.txt` 和 `使用说明.txt`。解压后比对程序字节并运行窗口检查。
+
+Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 12.0-rc2，单独配置 DirectWrite、TextShaping 和文泉驿正黑字体，用 `GPUI_DISABLE_DIRECT_COMPOSITION=1` 切换显示方式，并用测试替身模拟 Wine 未实现的 Direct Manipulation 触控初始化。这些设置和组件只用于测试环境。交付的程序未修改 GPUI，压缩包不含兼容层。保留默认显示方式可在该环境复现 DirectX 初始化失败，检查系统错误对话框。
+
 ## 代码入口
 
-- `src/main.rs` 读取启动参数、显示读取错误、创建窗口并跟随系统外观。
+- `src/main.rs` 读取启动参数、创建窗口并跟随系统外观。Windows 窗口创建返回错误时，通过 `MessageBoxW` 显示错误链。
 - `src/document.rs` 读取 UTF-8 文件，判断混合换行，在内存中整理换行符。
 - `src/editor.rs` 负责标题栏、文本区、只读状态和试用提示。
 - `src/editor/tests.rs` 在 GPUI 测试窗口中验证输入和快捷键。模拟输入无法验证系统输入法的候选框位置。
