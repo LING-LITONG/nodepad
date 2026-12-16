@@ -91,17 +91,22 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 ## 保存测试与本地归档
 
 - 用 `cargo test --locked document` 验证格式和写入，用 `cargo test --locked editor` 验证操作、对话框响应和关闭保护。测试从临时目录创建样本，模拟写入中断、文件选择取消及保存期间继续编辑。
-- 保存时创建同目录临时文件，写完后同步并替换目标。覆盖时复制普通文件权限，拒绝只读和非普通文件。文件替换可能改变文件标识、硬链接和平台特有元数据，不检测其他程序的并发写入。
-- Windows 的首次保存和另存为通过系统文件对话框完成。
-- Linux 首次保存和另存为需要桌面文件选择服务。此次在 Ubuntu 24.04 上用会话 D-Bus、`xdg-desktop-portal` 和 `xdg-desktop-portal-gtk` 验证。X11 使用 Xvfb 和 Openbox，Wayland 使用无头 Sway 并禁用 Xwayland。检查时用临时目录保存，分别比对原件和副本的字节。具体覆盖范围见[工作日志](WORK_LOG.md#2026-12-16--020-linux-原生版验证)。
+- 保存时创建同目录临时文件，写完后同步并替换目标。覆盖时复制普通文件权限，拒绝只读和非普通文件。文件替换可能改变文件标识、硬链接和平台特有元数据。
+- 0.4.0 用 SHA-256 比较原始字节。加载时在去掉 BOM 和转换换行之前计算，保存时按写出的字节计算。切回窗口时后台检查。写回原路径或另存到同一路径时，在替换临时文件前复查目标。覆盖只允许用户确认过的磁盘版本，重新创建使用 `persist_noclobber`。已有文件的复查与替换间仍存在竞态，未使用跨进程锁。另存到其他路径的覆盖确认交给系统文件选择器。
+- 运行 `cargo test --locked recent` 检查最近文件排序、持久化和清空。窗口单测使用内存记录。实测时用独立用户目录，按[阶段 04 清单](plans/2026-12-16-文件打开与管理.md#实现步骤与验收)复查拖放、读写失败、同长度外部改写和删除。
+- Windows 的打开、首次保存和另存为通过系统文件对话框完成。
+- Linux 打开对话框、首次保存和另存为需要桌面文件选择服务。此次在 Ubuntu 24.04 上用会话 D-Bus、`xdg-desktop-portal` 和 `xdg-desktop-portal-gtk` 验证。X11 使用 Xvfb 和 Openbox，Wayland 使用无头 Sway 并禁用 Xwayland。检查时用临时目录保存，分别比对原件和副本的字节。具体覆盖范围见[工作日志](WORK_LOG.md#2026-12-16--020-linux-原生版验证)。
 - 本地按版本放到 `releases/<版本号>/`，保存独立的 `nodepad.exe`、Windows 试用 ZIP、Linux 试用 tar.gz 和 Git 源码归档。项目的 `.gitignore` 已排除 `/target/` 和 `/releases/`，克隆后按同一目录组织试用包即可。打包时核对版本号与 `Cargo.toml` 一致，并对比解压后程序与构建产物。
 
 ## 代码入口
 
 - `src/main.rs` 读取启动参数、创建窗口并跟随系统外观。Windows 窗口创建返回错误时，通过 `MessageBoxW` 显示错误链。
 - `src/code_font.rs` 读取可执行文件旁的字体偏好、测量字宽和选择正文字体。
-- `src/document.rs` 读取 UTF-8 文件，记录格式，拒绝混合换行写入，提供临时文件替换逻辑。
-- `src/editor.rs` 处理标题、输入状态、保存快照、选择路径、错误提示和关闭保护。
+- `src/document.rs` 读取 UTF-8 文件，记录格式，拒绝混合换行写入，提供版本比较和临时文件替换逻辑。
+- `src/editor.rs` 维护窗口、当前文档及编辑状态。成功切换文件时重建编辑组件。
+- `src/editor/files.rs` 处理文件菜单、拖放、系统选择器和切换或关闭前的保护。
+- `src/editor/save.rs` 处理保存快照、排队、另存路径和保存后的切换。`src/editor/external.rs` 处理外部变化、重新加载和保存冲突。
+- `src/recent.rs` 用 `dirs::data_local_dir()` 定位用户数据目录，以 JSON 路径数组存储最近记录。位置和清空操作见[使用说明](usage.md#打开和切换文件)。
 - `src/editor/indent.rs` 处理回车。JSON 单光标换行按字节扫描光标前的文本，不复制整份文件。双引号字符串中的括号与转义引号不参与层级计算。耗时随光标前的文本量增长，超大 JSON 尚未专项优化。
 - `src/editor/navigation.rs` 管理底栏、语言菜单和行号跳转。
 - `src/language.rs` 定义后缀、语法标识和缩进宽度。XML、INI、PowerShell 使用各自语法包的高亮查询，其余使用 GPUI Kit 的配置。

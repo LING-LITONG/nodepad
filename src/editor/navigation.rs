@@ -13,7 +13,7 @@ impl Editor {
         if matches!(self.activity, Activity::Prompt) {
             return;
         }
-        let current = self.text.read(cx).cursor_position().line + 1;
+        let current = self.buffer.text.read(cx).cursor_position().line + 1;
         let input = self.jump.get_or_insert_with(|| {
             cx.new(|cx| InputState::new(window, cx).default_value(current.to_string()))
         });
@@ -26,7 +26,9 @@ impl Editor {
 
     fn cancel_jump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.jump = None;
-        self.text.update(cx, |state, cx| state.focus(window, cx));
+        self.buffer
+            .text
+            .update(cx, |state, cx| state.focus(window, cx));
         cx.notify();
     }
 
@@ -37,13 +39,13 @@ impl Editor {
             return None;
         }
         let row = value.parse::<u32>().ok()?.checked_sub(1)?;
-        ((row as usize) < self.text.read(cx).text().lines_len()).then_some(row)
+        ((row as usize) < self.buffer.text.read(cx).text().lines_len()).then_some(row)
     }
 
     fn confirm_jump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(row) = self.target_line(cx) {
             self.jump = None;
-            self.text.update(cx, |state, cx| {
+            self.buffer.text.update(cx, |state, cx| {
                 state.set_cursor_position(Position::new(row, 0), window, cx);
             });
             cx.notify();
@@ -57,7 +59,7 @@ impl Editor {
 
     pub(super) fn jump_bar(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let input = self.jump.as_ref().expect("jump bar is open");
-        let lines = self.text.read(cx).text().lines_len();
+        let lines = self.buffer.text.read(cx).text().lines_len();
         let valid = self.target_line(cx).is_some();
         let theme = cx.theme();
         div()
@@ -118,7 +120,7 @@ impl Editor {
 
     fn language_menu(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let handle = cx.weak_entity();
-        let selected = self.language;
+        let selected = self.buffer.language;
         Button::new("language")
             .ghost()
             .small()
@@ -137,7 +139,10 @@ impl Editor {
                             .on_click(move |_, window, cx| {
                                 let _ = handle.update(cx, |editor, cx| {
                                     editor.set_language(language, window, cx);
-                                    editor.text.update(cx, |state, cx| state.focus(window, cx));
+                                    editor
+                                        .buffer
+                                        .text
+                                        .update(cx, |state, cx| state.focus(window, cx));
                                 });
                             }),
                     );
@@ -152,7 +157,7 @@ impl Editor {
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
         let theme = cx.theme();
-        let format = self.document.format;
+        let format = self.buffer.document.format;
         let encoding = if format.bom { "UTF-8 BOM" } else { "UTF-8" };
         let endings = match format.endings {
             Endings::Lf => "LF",
@@ -160,7 +165,7 @@ impl Editor {
             Endings::Mixed => "混合换行",
         };
         let wide = window.viewport_size().width >= px(550.);
-        let position = self.text.read(cx).cursor_position();
+        let position = self.buffer.text.read(cx).cursor_position();
         let (line, column) = (position.line + 1, position.character + 1);
         let location = if wide {
             format!("行 {line}，列 {column}")

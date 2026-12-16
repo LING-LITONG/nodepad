@@ -1,6 +1,7 @@
+use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
-    io::{self, Write},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
 };
 use tempfile::NamedTempFile;
@@ -11,6 +12,41 @@ pub struct Document {
     pub path: Option<PathBuf>,
     pub text: String,
     pub format: Format,
+    pub version: Version,
+}
+
+/// Compare raw disk bytes, including the BOM and original line endings.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Version {
+    #[default]
+    Missing,
+    Content([u8; 32]),
+}
+
+impl Version {
+    pub fn read(path: &Path) -> io::Result<Self> {
+        match fs::metadata(path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Self::Missing),
+            Err(e) => return Err(e),
+            Ok(meta) if !meta.is_file() => return Err(io::Error::other("请选择普通文件。")),
+            Ok(_) => {}
+        }
+        let mut file = File::open(path)?;
+        let mut digest = Sha256::new();
+        let mut buffer = [0; 16384];
+        loop {
+            let n = file.read(&mut buffer)?;
+            if n == 0 {
+                return Ok(Self::Content(digest.finalize().into()));
+            }
+            digest.update(&buffer[..n]);
+        }
+    }
+}
+
+pub enum WriteOutcome {
+    Saved(Version),
+    Conflict(Version),
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -29,7 +65,14 @@ pub enum Endings {
 }
 
 pub fn load(path: &Path) -> io::Result<Document> {
+    if !fs::metadata(path)?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "请选择普通文件，暂不支持目录或设备。",
+        ));
+    }
     let mut text = fs::read_to_string(path)?;
+    let version = Version::Content(Sha256::digest(text.as_bytes()).into());
     let bom = text.starts_with('\u{feff}');
     if bom {
         text.remove(0);
@@ -53,6 +96,7 @@ pub fn load(path: &Path) -> io::Result<Document> {
         path: Some(path.to_owned()),
         text,
         format: Format { bom, endings },
+        version,
     })
 }
 
@@ -61,13 +105,25 @@ impl Format {
         self.endings == Endings::Mixed
     }
 
-    pub fn write(self, path: &Path, text: &str) -> io::Result<()> {
+    #[cfg(test)]
+    fn write(self, path: &Path, text: &str) -> io::Result<()> {
+        self.write_checked(path, text, None).map(|_| ())
+    }
+
+    pub fn write_checked(
+        self,
+        path: &Path,
+        text: &str,
+        expected: Option<Version>,
+    ) -> io::Result<WriteOutcome> {
         if self.read_only() {
             return Err(io::Error::other("文件混用换行符，仅供读取。"));
         }
-        replace_file(path, |file| {
+        replace_file(path, expected, |file| {
+            let mut digest = Sha256::new();
             if self.bom {
                 file.write_all("\u{feff}".as_bytes())?;
+                digest.update("\u{feff}".as_bytes());
             }
             // Clipboard text may include CRLF even when the editor uses LF.
             let normalized;
@@ -77,18 +133,27 @@ impl Format {
             } else {
                 text
             };
-            if self.endings == Endings::CrLf {
-                file.write_all(text.replace('\n', "\r\n").as_bytes())
+            let crlf;
+            let bytes = if self.endings == Endings::CrLf {
+                crlf = text.replace('\n', "\r\n");
+                crlf.as_bytes()
             } else {
-                file.write_all(text.as_bytes())
-            }
+                text.as_bytes()
+            };
+            file.write_all(bytes)?;
+            digest.update(bytes);
+            Ok(Version::Content(digest.finalize().into()))
         })
     }
 }
 
 // Stage the entire file beside the destination so that an error before the
 // final rename cannot truncate the original, even when running out of space.
-fn replace_file(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
+fn replace_file(
+    path: &Path,
+    expected: Option<Version>,
+    write: impl FnOnce(&mut File) -> io::Result<Version>,
+) -> io::Result<WriteOutcome> {
     let permissions = match fs::symlink_metadata(path) {
         Ok(meta) if !meta.is_file() => return Err(io::Error::other("请选择普通文件。")),
         Ok(meta) if meta.permissions().readonly() => {
@@ -103,13 +168,23 @@ fn replace_file(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) ->
     };
     let directory = path.parent().unwrap_or_else(|| Path::new("."));
     let mut temp = NamedTempFile::new_in(directory)?;
-    write(temp.as_file_mut())?;
+    let version = write(temp.as_file_mut())?;
     if let Some(permissions) = permissions {
         temp.as_file().set_permissions(permissions)?;
     }
     temp.as_file().sync_all()?;
-    temp.persist(path).map_err(|err| err.error)?;
-    Ok(())
+    if let Some(expected) = expected {
+        let actual = Version::read(path)?;
+        if actual != expected {
+            return Ok(WriteOutcome::Conflict(actual));
+        }
+    }
+    if expected == Some(Version::Missing) {
+        temp.persist_noclobber(path).map_err(|err| err.error)?;
+    } else {
+        temp.persist(path).map_err(|err| err.error)?;
+    }
+    Ok(WriteOutcome::Saved(version))
 }
 
 #[cfg(test)]
@@ -222,7 +297,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("target");
         fs::write(&path, "原文").unwrap();
-        let result = replace_file(&path, |file| {
+        let result = replace_file(&path, None, |file| {
             file.write_all(b"partial")?;
             Err(io::Error::other("simulated write failure"))
         });

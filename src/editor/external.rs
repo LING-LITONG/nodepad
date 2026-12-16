@@ -1,0 +1,165 @@
+//! Disk changes are advisory until a save. Saving always rechecks the original version.
+use super::*;
+
+impl Editor {
+    pub(super) fn check_disk(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(self.activity, Activity::Idle) {
+            return;
+        }
+        let Some(path) = self.buffer.document.path.clone() else {
+            return;
+        };
+        let id = self.buffer.text.entity_id();
+        let baseline = self.buffer.document.version;
+        cx.spawn_in(window, async move |this, cx| {
+            let probe = path.clone();
+            let Ok(version) = cx
+                .background_spawn(async move { Version::read(&probe) })
+                .await
+            else {
+                // An unreadable file will produce a specific error if saved or reloaded.
+                return;
+            };
+            let _ = this.update_in(cx, |editor, _, cx| {
+                let buffer = &mut editor.buffer;
+                if buffer.text.entity_id() != id
+                    || buffer.document.path.as_ref() != Some(&path)
+                    || buffer.document.version != baseline
+                    || !matches!(editor.activity, Activity::Idle)
+                {
+                    return;
+                }
+                if buffer.dismissed != Some(version) {
+                    buffer.dismissed = None;
+                    buffer.external = (version != baseline).then_some(version);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn external_bar(
+        &self,
+        version: Version,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let missing = version == Version::Missing;
+        div()
+            .flex()
+            .items_center()
+            .flex_shrink_0()
+            .gap_2()
+            .px_3()
+            .h(px(38.))
+            .bg(cx.theme().muted)
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .text_sm()
+            .child(div().flex_1().min_w_0().truncate().child(if missing {
+                "磁盘文件已删除"
+            } else {
+                "文件已在外部修改"
+            }))
+            .child(
+                Button::new("keep")
+                    .small()
+                    .ghost()
+                    .label("保留当前")
+                    .on_click(cx.listener(|editor, _, window, cx| {
+                        editor.buffer.dismissed = editor.buffer.external.take();
+                        editor.focus_text(window, cx);
+                        cx.notify();
+                    })),
+            )
+            .when(!missing, |row| {
+                row.child(
+                    Button::new("reload")
+                        .small()
+                        .label("重新加载")
+                        .on_click(cx.listener(|editor, _, window, cx| editor.reload(window, cx))),
+                )
+            })
+            .when(missing && !self.buffer.document.format.read_only(), |row| {
+                row.child(Button::new("copy-out").small().label("另存为…").on_click(
+                    cx.listener(|editor, _, window, cx| editor.save(SaveMode::As, window, cx)),
+                ))
+            })
+    }
+
+    pub(super) fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(self.activity, Activity::Idle) {
+            return;
+        }
+        let Some(path) = self.buffer.document.path.clone() else {
+            return;
+        };
+        if !self.is_dirty(cx) {
+            self.proceed(Transition::Open(path), window, cx);
+            return;
+        }
+        self.activity = Activity::Prompt;
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            "要从磁盘重新加载吗？",
+            Some("重新加载将丢失当前未保存的修改。"),
+            &[PromptButton::cancel("取消"), PromptButton::new("重新加载")],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = answer.await;
+            let _ = this.update_in(cx, |editor, window, cx| {
+                editor.activity = Activity::Idle;
+                if let Ok(1) = answer {
+                    editor.proceed(Transition::Open(path), window, cx);
+                } else {
+                    editor.focus_text(window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn resolve_conflict(
+        &mut self,
+        version: Version,
+        snapshot: Rope,
+        after: Option<Transition>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.buffer.external = Some(version);
+        self.buffer.dismissed = None;
+        self.activity = Activity::Prompt;
+        let (title, reason, confirm) = if version == Version::Missing {
+            ("原文件已被删除", "要在原位置重新创建文件吗？", "重新创建")
+        } else {
+            ("文件已在外部修改", "覆盖将丢失磁盘上的更改。", "覆盖")
+        };
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            title,
+            Some(reason),
+            &[
+                PromptButton::cancel("取消"),
+                PromptButton::new("另存为"),
+                PromptButton::new(confirm),
+            ],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = answer.await;
+            let _ = this.update_in(cx, |editor, window, cx| {
+                editor.activity = Activity::Idle;
+                let mode = match answer {
+                    Ok(1) => SaveMode::As,
+                    // Only overwrite the exact version the user confirmed.
+                    Ok(2) => SaveMode::Confirmed(version),
+                    _ => return editor.focus_text(window, cx),
+                };
+                editor.save_snapshot(snapshot, mode, after, window, cx);
+            });
+        })
+        .detach();
+    }
+}

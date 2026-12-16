@@ -43,7 +43,7 @@ impl Harness {
 
     fn value(&self, cx: &TestAppContext) -> String {
         self.editor
-            .read_with(cx, |e, cx| e.text.read(cx).text().to_string())
+            .read_with(cx, |e, cx| e.buffer.text.read(cx).text().to_string())
     }
 }
 
@@ -54,7 +54,7 @@ fn with_editor(
 ) {
     let h = Harness::new(cx, doc);
     h.update(cx, |window, cx| {
-        let input = h.editor.read(cx).text.clone();
+        let input = h.editor.read(cx).buffer.text.clone();
         check(window, cx, &input);
     });
 }
@@ -389,7 +389,7 @@ fn switching_syntax_or_saving_a_copy_keeps_history(cx: &mut TestAppContext) {
     let h = Harness::new(cx, source("foo.h", "42"));
     let language = |cx: &TestAppContext| {
         h.editor
-            .read_with(cx, |e, cx| e.text.read(cx).language_name())
+            .read_with(cx, |e, cx| e.buffer.text.read(cx).language_name())
     };
     assert_eq!(language(cx).as_ref(), "c");
     h.update(cx, |window, cx| {
@@ -475,7 +475,7 @@ fn jump_to_line_rejects_invalid_input_and_escape_restores_selection(cx: &mut Tes
         h.press(cx, "enter");
         assert_eq!(h.title(cx), "demo.cpp");
         h.update(cx, |window, cx| {
-            let state = h.editor.read(cx).text.read(cx);
+            let state = h.editor.read(cx).buffer.text.read(cx);
             assert!(!state.focus_handle(cx).is_focused(window));
             assert_eq!(state.selected_range(), 0..1);
         });
@@ -507,10 +507,10 @@ fn jump_to_line_works_in_empty_and_read_only_documents(cx: &mut TestAppContext) 
         h.press(cx, "enter");
         h.update(cx, |window, cx| {
             let e = h.editor.read(cx);
-            let state = e.text.read(cx);
+            let state = e.buffer.text.read(cx);
             assert!(state.focus_handle(cx).is_focused(window));
-            assert_eq!(state.cursor(), e.document.text.len());
-            assert!(!e.dirty);
+            assert_eq!(state.cursor(), e.buffer.document.text.len());
+            assert!(!e.buffer.dirty);
         });
     }
 }
@@ -520,13 +520,13 @@ fn column_counts_characters_and_switching_keeps_the_selection(cx: &mut TestAppCo
     let h = Harness::new(cx, Document::default());
     h.update(cx, |window, cx| window.input("你好🐈", cx));
     h.update(cx, |window, cx| {
-        let text = &h.editor.read(cx).text;
+        let text = &h.editor.read(cx).buffer.text;
         assert_eq!(text.read(cx).cursor_position().character, 3);
         window.press("shift-left", cx);
         h.editor.update(cx, |e, cx| {
             e.set_language(Language::detect(Some(Path::new("test.json"))), window, cx);
             assert_eq!(
-                e.text.read(cx).selected_range(),
+                e.buffer.text.read(cx).selected_range(),
                 "你好".len().."你好🐈".len()
             );
         });
@@ -572,4 +572,262 @@ fn markdown_prose_keeps_indentation_after_punctuation(cx: &mut TestAppContext) {
         window.press("enter", cx);
         assert_eq!(text.read(cx).value().as_ref(), "  说明 (\n  ");
     });
+}
+
+impl Harness {
+    fn choose_file(&self, cx: &mut TestAppContext, path: Option<&Path>) {
+        self.press(cx, "ctrl-o");
+        assert!(cx.did_prompt_for_paths());
+        cx.simulate_path_prompt_response(|options| {
+            assert!(options.files && !options.directories && !options.multiple);
+            path.map(|path| vec![path.to_owned()])
+        });
+        cx.run_until_parked();
+    }
+}
+
+fn answer(cx: &mut TestAppContext, label: &str) {
+    cx.simulate_prompt_answer(label);
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn open_and_new_isolate_undo_language_and_focus(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("新 文件.json");
+    fs::write(&path, "\u{feff}{\r\n}").unwrap();
+    let h = Harness::new(cx, source("demo.cpp", "int main() {}"));
+    h.press(cx, "ctrl-g");
+    h.press(cx, "escape");
+    h.choose_file(cx, Some(&path));
+    assert_eq!(h.title(cx), "新 文件.json");
+    assert_eq!(h.value(cx), "{\n}");
+    h.press(cx, "ctrl-z");
+    assert_eq!(h.value(cx), "{\n}");
+    h.press(cx, "x");
+    assert_eq!(h.value(cx), "x{\n}");
+    h.press(cx, "ctrl-n");
+    answer(cx, "放弃");
+    assert_eq!(h.title(cx), "未命名");
+    h.press(cx, "ctrl-z");
+    assert_eq!(h.value(cx), "");
+    h.press(cx, "a");
+    assert_eq!(h.value(cx), "a");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "\u{feff}{\r\n}");
+}
+
+#[gpui_kit::test]
+fn failed_or_cancelled_switch_keeps_current_edits_and_selection(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let bad = tmp.path().join("bad.py");
+    fs::write(&bad, [0xff]).unwrap();
+    let h = Harness::new(cx, source("orig.cpp", "test"));
+    h.press(cx, "a");
+    h.press(cx, "shift-right");
+    h.choose_file(cx, None);
+    h.press(cx, "ctrl-n");
+    answer(cx, "取消");
+    h.choose_file(cx, Some(&bad));
+    answer(cx, "放弃");
+    assert!(cx.pending_prompt().unwrap().1.contains("UTF-8"));
+    answer(cx, "确定");
+    assert_eq!(h.title(cx), "orig.cpp *");
+    assert_eq!(h.value(cx), "atest");
+    h.press(cx, "x");
+    assert_eq!(h.value(cx), "axest");
+}
+
+#[gpui_kit::test]
+fn open_after_save_requires_success_and_no_later_input(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("new.py");
+    fs::write(&path, "print(1)").unwrap();
+    let saved = tmp.path().join("old.txt");
+    let h = Harness::new(cx, Document::default());
+    h.press(cx, "a");
+    for target in [
+        None,
+        Some(tmp.path().join("missing/old.txt")),
+        Some(saved.clone()),
+    ] {
+        h.choose_file(cx, Some(&path));
+        answer(cx, "保存");
+        if target.as_ref() == Some(&saved) {
+            h.press(cx, "b");
+        }
+        cx.simulate_new_path_selection(|_| target);
+        cx.run_until_parked();
+        if cx.has_pending_prompt() {
+            answer(cx, "确定");
+        }
+        assert!(h.title(cx).ends_with(" *"));
+    }
+    assert_eq!(fs::read(&saved).unwrap(), b"a");
+    assert_eq!(h.value(cx), "ab");
+    h.choose_file(cx, Some(&path));
+    answer(cx, "保存");
+    assert_eq!(fs::read(&saved).unwrap(), b"ab");
+    assert_eq!(h.value(cx), "print(1)");
+    assert_eq!(h.title(cx), "new.py");
+}
+
+fn drop_files(h: &Harness, paths: Vec<PathBuf>, cx: &mut TestAppContext) {
+    use gpui_kit::{ExternalPaths, FileDropEvent, PlatformInput, point};
+    h.update(cx, |window, cx| {
+        window.render_frame(cx);
+        let position = point(px(130.), px(88.));
+        let paths = ExternalPaths(paths.into());
+        window.dispatch_event(
+            PlatformInput::FileDrop(FileDropEvent::Entered { position, paths }),
+            cx,
+        );
+        window.render_frame(cx);
+        window.dispatch_event(
+            PlatformInput::FileDrop(FileDropEvent::Submit { position }),
+            cx,
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn drops_use_the_switch_guard_and_accept_one_file(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("拖入.py");
+    fs::write(&path, "pass").unwrap();
+    let h = Harness::new(cx, Document::default());
+    h.press(cx, "a");
+    drop_files(&h, vec![path.clone()], cx);
+    assert!(cx.has_pending_prompt());
+    answer(cx, "取消");
+    assert_eq!(h.value(cx), "a");
+    drop_files(&h, vec![path.clone()], cx);
+    answer(cx, "放弃");
+    assert_eq!(h.value(cx), "pass");
+    drop_files(&h, vec![path.clone(), path], cx);
+    answer(cx, "确定");
+    drop_files(&h, vec![tmp.path().to_owned()], cx);
+    assert!(cx.pending_prompt().unwrap().1.contains("普通文件"));
+    answer(cx, "确定");
+    assert_eq!(h.title(cx), "拖入.py");
+    assert_eq!(h.value(cx), "pass");
+}
+
+#[gpui_kit::test]
+fn save_conflict_requires_confirmation_for_each_disk_version(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("test.cpp");
+    fs::write(&path, "abc").unwrap();
+    let h = Harness::new(cx, crate::document::load(&path).unwrap());
+    h.press(cx, "x");
+    fs::write(&path, "def").unwrap();
+    h.press(cx, "ctrl-n");
+    answer(cx, "保存");
+    assert_eq!(fs::read(&path).unwrap(), b"def");
+    answer(cx, "取消");
+    assert_eq!(h.title(cx), "test.cpp *");
+    h.press(cx, "ctrl-shift-s");
+    cx.simulate_new_path_selection(|_| Some(path.clone()));
+    cx.run_until_parked();
+    assert!(cx.has_pending_prompt());
+    fs::write(&path, "ghi").unwrap();
+    answer(cx, "覆盖");
+    assert_eq!(fs::read(&path).unwrap(), b"ghi");
+    answer(cx, "覆盖");
+    assert_eq!(fs::read(&path).unwrap(), b"xabc");
+    assert_eq!(h.title(cx), "test.cpp");
+    h.press(cx, "y");
+    h.press(cx, "ctrl-s");
+    assert_eq!(fs::read(&path).unwrap(), b"xyabc");
+}
+
+#[gpui_kit::test]
+fn deleted_file_can_be_recreated_or_saved_elsewhere(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("test.py");
+    let other = tmp.path().join("other.txt");
+    fs::write(&path, "\u{feff}abc\r\n").unwrap();
+    let h = Harness::new(cx, crate::document::load(&path).unwrap());
+    h.press(cx, "x");
+    fs::remove_file(&path).unwrap();
+    h.press(cx, "ctrl-s");
+    assert!(!path.exists());
+    answer(cx, "重新创建");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "\u{feff}xabc\r\n");
+    fs::write(&path, "abc").unwrap();
+    h.press(cx, "y");
+    h.press(cx, "ctrl-s");
+    answer(cx, "另存为");
+    cx.simulate_new_path_selection(|_| Some(other.clone()));
+    cx.run_until_parked();
+    assert_eq!(fs::read(&path).unwrap(), b"abc");
+    assert_eq!(fs::read_to_string(&other).unwrap(), "\u{feff}xyabc\r\n");
+    assert_eq!(h.title(cx), "other.txt");
+}
+
+#[gpui_kit::test]
+fn reopening_current_file_offers_safe_reload(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("test.py");
+    fs::write(&path, "abc").unwrap();
+    let h = Harness::new(cx, crate::document::load(&path).unwrap());
+    h.press(cx, "x");
+    fs::write(&path, "def").unwrap();
+    h.choose_file(cx, Some(&path));
+    assert_eq!(h.value(cx), "xabc");
+    assert!(h.editor.read_with(cx, |e, _| e.buffer.external.is_some()));
+    let reload = |cx: &mut TestAppContext| {
+        h.update(cx, |window, cx| {
+            h.editor.update(cx, |editor, cx| editor.reload(window, cx));
+        })
+    };
+    reload(cx);
+    answer(cx, "取消");
+    assert_eq!(h.value(cx), "xabc");
+    reload(cx);
+    answer(cx, "重新加载");
+    assert_eq!(h.title(cx), "test.py");
+    h.press(cx, "ctrl-z");
+    assert_eq!(h.value(cx), "def");
+    assert!(h.editor.read_with(cx, |e, _| e.buffer.external.is_none()));
+}
+
+#[gpui_kit::test]
+fn clean_buffer_can_restore_a_deleted_file_after_confirmation(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("配置.json");
+    fs::write(&path, "\u{feff}{}\r\n").unwrap();
+    let h = Harness::new(cx, crate::document::load(&path).unwrap());
+    fs::remove_file(&path).unwrap();
+    h.choose_file(cx, Some(&path));
+    assert_eq!(
+        h.editor.read_with(cx, |e, _| e.buffer.external),
+        Some(Version::Missing)
+    );
+    h.press(cx, "ctrl-s");
+    assert!(cx.has_pending_prompt());
+    assert!(!path.exists());
+    answer(cx, "重新创建");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "\u{feff}{}\r\n");
+    assert_eq!(h.title(cx), "配置.json");
+}
+
+#[gpui_kit::test]
+fn detect_format_only_changes_and_keep_live_buffer_on_bad_reload(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("file.txt");
+    fs::write(&path, "abc\n").unwrap();
+    let h = Harness::new(cx, crate::document::load(&path).unwrap());
+    for bytes in ["\u{feff}abc\n", "abc\r\n"] {
+        fs::write(&path, bytes).unwrap();
+        h.choose_file(cx, Some(&path));
+        assert!(h.editor.read_with(cx, |e, _| e.buffer.external.is_some()));
+    }
+    fs::write(&path, [0xff]).unwrap();
+    h.update(cx, |window, cx| {
+        h.editor.update(cx, |editor, cx| editor.reload(window, cx));
+    });
+    answer(cx, "确定");
+    assert_eq!(h.value(cx), "abc\n");
+    assert_eq!(h.title(cx), "file.txt");
+    assert_eq!(fs::read(&path).unwrap(), [0xff]);
 }

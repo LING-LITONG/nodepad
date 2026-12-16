@@ -4,6 +4,7 @@ mod code_font;
 mod document;
 mod editor;
 mod language;
+mod recent;
 
 use document::Document;
 use gpui_kit::{
@@ -14,7 +15,10 @@ use gpui_kit::{
 };
 use std::path::{Path, PathBuf};
 
-icon_assets!(EditorIcons, [FileCode, Save, SavePen, Lock, X]);
+icon_assets!(
+    EditorIcons,
+    [FileCode, FilePlus, FolderOpen, Save, SavePen, Lock, X]
+);
 
 struct AppAssets;
 
@@ -62,7 +66,7 @@ fn main() {
                         Theme::sync_system_appearance(Some(window), cx);
                     })
                     .detach();
-                cx.new(|cx| editor::Page::new(initial, window, cx))
+                cx.new(|cx| editor::Editor::start(initial, window, cx))
             });
             cx.spawn(async move |cx| match opening.await {
                 Ok(_) => cx.update(|cx| cx.activate(true)),
@@ -149,6 +153,8 @@ fn window_icons_are_available_offline() {
     for icon in [
         FileText,
         FileCode,
+        FilePlus,
+        FolderOpen,
         Save,
         SavePen,
         Lock,
