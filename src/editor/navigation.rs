@@ -94,18 +94,18 @@ impl Editor {
                     } else {
                         theme.danger
                     })
-                    .child(format!("行号  1–{lines}")),
+                    .child(format!("{}  1–{lines}", self.ui.line())),
             )
             .child(
                 div()
                     .w(px(96.))
-                    .child(Input::new(input).small().aria_label("跳转到行")),
+                    .child(Input::new(input).small().aria_label(self.ui.go_to_line())),
             )
             .child(
                 Button::new("go")
                     .small()
                     .primary()
-                    .label("跳转")
+                    .label(self.ui.go())
                     .on_click(cx.listener(|editor, _, window, cx| editor.confirm_jump(window, cx))),
             )
             .child(
@@ -113,28 +113,79 @@ impl Editor {
                     .small()
                     .ghost()
                     .icon(IconName::X)
-                    .tooltip("取消  Esc")
+                    .tooltip(format!("{}  Esc", self.ui.cancel()))
                     .on_click(cx.listener(|editor, _, window, cx| editor.cancel_jump(window, cx))),
             )
+    }
+
+    pub(super) fn set_ui_language(
+        &mut self,
+        ui: UiLanguage,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !matches!(self.activity, Activity::Idle) {
+            return;
+        }
+        self.focus_text(window, cx);
+        if ui == self.ui {
+            return;
+        }
+        self.ui = ui;
+        gpui_kit::component::set_locale(ui.code());
+        self.refresh(window, cx);
+        window.refresh();
+        if let Err(error) = ui.persist() {
+            self.show_error(ui.preference_failed(), &error.to_string(), window, cx);
+        }
+    }
+
+    pub(super) fn ui_language_menu(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let handle = cx.weak_entity();
+        let selected = self.ui;
+        Button::new("ui-language")
+            .ghost()
+            .small()
+            .compact()
+            .label(selected.name())
+            .dropdown_caret(true)
+            .tooltip(selected.ui_language())
+            .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
+                let mut menu = menu.min_w(px(144.));
+                for ui in UiLanguage::ALL {
+                    let handle = handle.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(ui.name())
+                            .checked(selected == ui)
+                            .on_click(move |_, window, cx| {
+                                let _ = handle.update(cx, |editor, cx| {
+                                    editor.set_ui_language(ui, window, cx);
+                                });
+                            }),
+                    );
+                }
+                menu
+            })
     }
 
     fn language_menu(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let handle = cx.weak_entity();
         let selected = self.current().language;
+        let ui = self.ui;
         Button::new("language")
             .ghost()
             .small()
             .compact()
-            .label(selected.label)
+            .label(selected.label(ui))
             .dropdown_caret(true)
-            .tooltip("切换语言")
+            .tooltip(ui.syntax())
             .dropdown_menu_with_anchor(Anchor::BottomRight, move |menu, window, _| {
                 let max_height = (window.viewport_size().height - px(88.)).min(px(360.));
                 let mut menu = menu.scrollable(true).min_w(px(160.)).max_h(max_height);
                 for &language in language::LANGUAGES {
                     let handle = handle.clone();
                     menu = menu.item(
-                        PopupMenuItem::new(language.label)
+                        PopupMenuItem::new(language.label(ui))
                             .checked(selected == language)
                             .on_click(move |_, window, cx| {
                                 let _ = handle.update(cx, |editor, cx| {
@@ -162,13 +213,13 @@ impl Editor {
         let endings = match format.endings {
             Endings::Lf => "LF",
             Endings::CrLf => "CRLF",
-            Endings::Mixed => "混合换行",
+            Endings::Mixed => self.ui.mixed(),
         };
         let wide = window.viewport_size().width >= px(550.);
         let position = self.current().text.read(cx).cursor_position();
         let (line, column) = (position.line + 1, position.character + 1);
         let location = if wide {
-            format!("行 {line}，列 {column}")
+            self.ui.position(line, column)
         } else {
             format!("{line}:{column}")
         };
@@ -192,7 +243,8 @@ impl Editor {
                     .items_center()
                     .gap_1()
                     .when(format.read_only(), |row| {
-                        row.child(Icon::new(IconName::Lock)).child("只读")
+                        row.child(Icon::new(IconName::Lock))
+                            .child(self.ui.read_only())
                     })
                     .when(!format.read_only(), |row| {
                         row.child(
@@ -202,9 +254,13 @@ impl Editor {
                                 .compact()
                                 .icon(IconName::Save)
                                 .when(wide, |btn| {
-                                    btn.label(if saving { "保存中…" } else { "保存" })
+                                    btn.label(if saving {
+                                        self.ui.saving()
+                                    } else {
+                                        self.ui.save()
+                                    })
                                 })
-                                .tooltip("保存  Ctrl+S")
+                                .tooltip(format!("{}  Ctrl+S", self.ui.save()))
                                 .on_click(cx.listener(|editor, _, window, cx| {
                                     editor.save(SaveMode::Current, window, cx)
                                 })),
@@ -214,9 +270,9 @@ impl Editor {
                                 .ghost()
                                 .small()
                                 .compact()
-                                .when(wide, |btn| btn.label("另存为"))
+                                .when(wide, |btn| btn.label(self.ui.save_as()))
                                 .when(!wide, |btn| btn.icon(IconName::SavePen))
-                                .tooltip("另存为  Ctrl+Shift+S")
+                                .tooltip(format!("{}  Ctrl+Shift+S", self.ui.save_as()))
                                 .on_click(cx.listener(|editor, _, window, cx| {
                                     editor.save(SaveMode::As, window, cx)
                                 })),
@@ -234,7 +290,7 @@ impl Editor {
                             .small()
                             .compact()
                             .label(location)
-                            .tooltip("跳转到行  Ctrl+G")
+                            .tooltip(format!("{}  Ctrl+G", self.ui.go_to_line()))
                             .on_click(
                                 cx.listener(|editor, _, window, cx| editor.open_jump(window, cx)),
                             ),

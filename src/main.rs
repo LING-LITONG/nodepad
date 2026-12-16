@@ -3,6 +3,7 @@
 mod code_font;
 mod document;
 mod editor;
+mod i18n;
 mod language;
 mod recent;
 
@@ -13,6 +14,7 @@ use gpui_kit::{
     component::{Theme, TitleBar},
     px, size,
 };
+use i18n::UiLanguage;
 use std::path::{Path, PathBuf};
 
 icon_assets!(
@@ -38,6 +40,7 @@ impl AssetSource for AppAssets {
 }
 
 fn main() {
+    let ui = UiLanguage::load();
     let mut paths: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     // Keep single-file startup errors in the editor. Multi-file startup uses
     // the same batch loader as the system picker, including partial failures.
@@ -51,7 +54,7 @@ fn main() {
         .run(move |cx| {
             gpui_kit::init(cx);
             editor::init(cx);
-            gpui_kit::component::set_locale("zh-CN");
+            gpui_kit::component::set_locale(ui.code());
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();
@@ -73,7 +76,7 @@ fn main() {
                     })
                     .detach();
                 cx.new(|cx| {
-                    let mut editor = editor::Editor::start(initial, window, cx);
+                    let mut editor = editor::Editor::start(initial, ui, window, cx);
                     if !paths.is_empty() {
                         editor.open_files(paths, window, cx);
                     }
@@ -83,7 +86,7 @@ fn main() {
             cx.spawn(async move |cx| match opening.await {
                 Ok(_) => cx.update(|cx| cx.activate(true)),
                 Err(error) => {
-                    report_window_error(&format!("无法打开 Nodepad 窗口。\n\n{error:#}"));
+                    report_window_error(&format!("{}\n\n{error:#}", ui.window_failed()));
                     cx.update(|cx| cx.quit());
                 }
             })
@@ -112,19 +115,30 @@ fn report_window_error(message: &str) {
     }
 }
 
-fn open(path: Option<&Path>) -> Result<Document, String> {
+#[derive(Debug)]
+struct OpenError {
+    path: PathBuf,
+    error: std::io::Error,
+}
+
+impl OpenError {
+    fn message(&self, ui: UiLanguage) -> String {
+        let reason = match self.error.kind() {
+            std::io::ErrorKind::InvalidData => ui.invalid_encoding().to_owned(),
+            std::io::ErrorKind::NotFound => ui.not_found().to_owned(),
+            _ => ui.io_error(&self.error),
+        };
+        format!("{}\n{reason}", self.path.display())
+    }
+}
+
+fn open(path: Option<&Path>) -> Result<Document, OpenError> {
     let Some(path) = path else {
         return Ok(Document::default());
     };
-    document::load(path).map_err(|err| {
-        let reason = match err.kind() {
-            std::io::ErrorKind::InvalidData => {
-                "暂不支持该文件的编码，请使用 UTF-8 文本。".to_owned()
-            }
-            std::io::ErrorKind::NotFound => "文件不存在。".to_owned(),
-            _ => err.to_string(),
-        };
-        format!("{}\n{reason}", path.display())
+    document::load(path).map_err(|error| OpenError {
+        path: path.to_owned(),
+        error,
     })
 }
 
@@ -145,12 +159,25 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("周五 待办.txt");
         let missing = open(Some(&path)).unwrap_err();
-        assert!(missing.contains("周五 待办.txt"));
+        assert!(
+            missing
+                .message(UiLanguage::Chinese)
+                .contains("周五 待办.txt")
+        );
+        assert!(
+            missing
+                .message(UiLanguage::English)
+                .ends_with("File not found.")
+        );
 
         std::fs::write(&path, [0xff]).unwrap();
         let invalid = open(Some(&path)).unwrap_err();
-        assert!(invalid.contains("UTF-8"));
-        assert!(invalid.contains("周五 待办.txt"));
+        assert!(invalid.message(UiLanguage::English).contains("UTF-8"));
+        assert!(
+            invalid
+                .message(UiLanguage::Chinese)
+                .contains("周五 待办.txt")
+        );
 
         std::fs::write(&path, "给花浇水").unwrap();
         let document = open(Some(&path)).unwrap();

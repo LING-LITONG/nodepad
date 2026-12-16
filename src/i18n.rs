@@ -1,0 +1,215 @@
+//! Application strings. UI language is independent of each buffer's syntax.
+use crate::document::FileProblem;
+use std::{
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
+use tempfile::NamedTempFile;
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum UiLanguage {
+    #[default]
+    Chinese,
+    English,
+}
+
+// Each entry must supply both translations. Dynamic messages are typed below.
+macro_rules! messages {
+    ($($key:ident: $zh:literal, $en:literal;)*) => {
+        impl UiLanguage {
+            $(pub fn $key(self) -> &'static str {
+                match self {
+                    Self::Chinese => $zh,
+                    Self::English => $en,
+                }
+            })*
+        }
+    };
+}
+
+messages! {
+    code: "zh-CN", "en";
+    name: "简体中文", "English";
+    ui_language: "界面语言", "Display Language";
+    preference_failed: "未能保存界面语言，本次有效。", "Language setting not saved";
+    window_failed: "无法打开 Nodepad 窗口。", "Could not open the Nodepad window.";
+    file: "文件", "File";
+    new_file: "新建", "New";
+    open: "打开文件…", "Open File…";
+    save: "保存", "Save";
+    saving: "保存中…", "Saving…";
+    save_as: "另存为", "Save As";
+    save_as_dialog: "另存为…", "Save As…";
+    close_tab: "关闭标签", "Close Tab";
+    recent: "最近打开", "Recent Files";
+    no_recent: "暂无记录", "No Recent Files";
+    clear_recent: "清空最近记录", "Clear Recent Files";
+    clear_failed: "无法清空最近记录", "Could not clear recent files";
+    untitled: "未命名", "Untitled";
+    default_filename: "未命名.txt", "Untitled.txt";
+    new_tab: "新建标签", "New Tab";
+    all_tabs: "所有标签", "All Tabs";
+    open_documents: "已打开的文档", "Open Documents";
+    contents: "正文", "Document Text";
+    read_only: "只读", "Read-only";
+    mixed: "混合换行", "Mixed";
+    plain_text: "纯文本", "Plain Text";
+    syntax: "切换语法高亮", "Select Syntax";
+    line: "行号", "Line";
+    go_to_line: "跳转到行", "Go to Line";
+    go: "跳转", "Go";
+    cancel: "取消", "Cancel";
+    ok: "确定", "OK";
+    discard: "放弃", "Discard";
+    discard_warning: "选择放弃将丢失未保存的修改。", "Discarding will erase your edits.";
+    file_deleted: "磁盘文件已删除", "File deleted on disk";
+    file_changed: "文件已在外部修改", "File changed on disk";
+    keep: "保留当前", "Keep Current";
+    reload: "重新加载", "Reload";
+    reload_question: "要从磁盘重新加载吗？", "Reload from disk?";
+    reload_warning: "重新加载将丢失当前未保存的修改。", "Reloading will erase your edits.";
+    reload_cancelled: "已取消重新加载", "Reload cancelled";
+    reload_edited: "读取期间正文发生变化，已保留当前编辑。", "Text changed. Your edits were kept.";
+    original_deleted: "原文件已被删除", "Original file deleted";
+    recreate_question: "要在原位置重新创建文件吗？", "Recreate the file in the same place?";
+    recreate: "重新创建", "Recreate";
+    overwrite: "覆盖", "Overwrite";
+    overwrite_warning: "覆盖将丢失磁盘上的更改。", "Overwriting will erase disk changes.";
+    open_failed: "无法打开文件", "Could not open file";
+    picker_failed: "无法使用系统文件选择器。", "The file picker is unavailable.";
+    save_picker_failed: "无法打开保存对话框。", "Could not open the save dialog.";
+    already_open: "文件已在其他标签中打开，请换一个路径。", "File open in another tab.\nChoose a different path.";
+    save_failed: "保存失败，请重试或另存为。", "Save failed. Try Save As.";
+    invalid_encoding: "暂不支持该文件的编码，请使用 UTF-8 文本。", "Unsupported encoding. Use UTF-8.";
+    not_found: "文件不存在。", "File not found.";
+    not_file: "请选择普通文件，暂不支持目录或设备。", "Choose a regular file.";
+    mixed_read_only: "文件混用换行符，仅供读取。", "Mixed line endings. Read-only.";
+    target_read_only: "目标文件为只读。", "The destination is read-only.";
+}
+
+impl UiLanguage {
+    pub const ALL: [Self; 2] = [Self::Chinese, Self::English];
+
+    fn path() -> Option<PathBuf> {
+        dirs::data_local_dir().map(|dir| dir.join("Nodepad").join("locale"))
+    }
+
+    pub fn load() -> Self {
+        Self::path().as_deref().map(Self::read).unwrap_or_default()
+    }
+
+    fn read(path: &Path) -> Self {
+        let Ok(code) = fs::read_to_string(path) else {
+            return Self::default();
+        };
+        Self::ALL
+            .into_iter()
+            .find(|lang| lang.code() == code.trim())
+            .unwrap_or_default()
+    }
+
+    pub fn persist(self) -> io::Result<()> {
+        if cfg!(test) {
+            return Ok(());
+        }
+        let path = Self::path().ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+        self.write(&path)
+    }
+
+    fn write(self, path: &Path) -> io::Result<()> {
+        let dir = path
+            .parent()
+            .expect("language preference has a parent directory");
+        fs::create_dir_all(dir)?;
+        let mut tmp = NamedTempFile::new_in(dir)?;
+        tmp.write_all(self.code().as_bytes())?;
+        tmp.persist(path)?;
+        Ok(())
+    }
+
+    pub fn file_problem(self, problem: &FileProblem) -> &'static str {
+        match problem {
+            FileProblem::NotFile => self.not_file(),
+            FileProblem::MixedEndings => self.mixed_read_only(),
+            FileProblem::ReadOnly => self.target_read_only(),
+        }
+    }
+
+    pub fn io_error(self, error: &io::Error) -> String {
+        match error
+            .get_ref()
+            .and_then(|err| err.downcast_ref::<FileProblem>())
+        {
+            Some(problem) => self.file_problem(problem).into(),
+            None => error.to_string(),
+        }
+    }
+
+    pub fn position(self, line: u32, column: u32) -> String {
+        match self {
+            Self::Chinese => format!("行 {line}，列 {column}"),
+            Self::English => format!("Ln {line}, Col {column}"),
+        }
+    }
+
+    pub fn close_named(self, name: &str) -> String {
+        match self {
+            Self::Chinese => format!("关闭{name}"),
+            Self::English => format!("Close {name}"),
+        }
+    }
+
+    pub fn read_only_title(self, name: &str) -> String {
+        match self {
+            Self::Chinese => format!("{name}（只读）"),
+            Self::English => format!("{name} (read-only)"),
+        }
+    }
+
+    pub fn save_question(self, name: &str) -> String {
+        // Keep the native prompt short enough for the smallest window.
+        let long = name.chars().count() > 9
+            || (self == Self::English
+                && name
+                    .chars()
+                    .map(|c| if c.is_ascii() { 1 } else { 2 })
+                    .sum::<usize>()
+                    > 11);
+        match (self, long) {
+            (Self::Chinese, true) => "要保存对当前文件的修改吗？".into(),
+            (Self::Chinese, false) => format!("要保存对“{name}”的修改吗？"),
+            (Self::English, true) => "Save changes to this file?".into(),
+            (Self::English, false) => format!("Save changes to “{name}”?"),
+        }
+    }
+
+    pub fn open_failures(self, count: usize) -> String {
+        match (self, count) {
+            (_, 1) => self.open_failed().into(),
+            (Self::Chinese, _) => format!("有 {count} 个文件无法打开"),
+            (Self::English, _) => format!("Could not open {count} files"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preference_round_trips_and_falls_back_safely() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Nodepad/locale");
+        assert_eq!(UiLanguage::read(&path), UiLanguage::Chinese);
+        for lang in [UiLanguage::English, UiLanguage::Chinese] {
+            lang.write(&path).unwrap();
+            assert_eq!(UiLanguage::read(&path), lang);
+        }
+        for invalid in [b"unknown".as_slice(), b"", &[0xff]] {
+            fs::write(&path, invalid).unwrap();
+            assert_eq!(UiLanguage::read(&path), UiLanguage::Chinese);
+        }
+        assert!(UiLanguage::English.write(dir.path()).is_err());
+    }
+}

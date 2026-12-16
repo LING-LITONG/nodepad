@@ -76,6 +76,12 @@ llvm-readobj --file-headers --coff-imports target/x86_64-pc-windows-msvc/release
 
 Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 12.0-rc2，单独配置 DirectWrite、TextShaping 和文泉驿正黑字体，用 `GPUI_DISABLE_DIRECT_COMPOSITION=1` 切换显示方式，并用测试替身模拟 Wine 未实现的 Direct Manipulation 触控初始化。这些设置和组件只用于测试环境。交付的程序未修改 GPUI，压缩包不含兼容层。保留默认显示方式可在该环境复现 DirectX 初始化失败，检查系统错误对话框。
 
+## 界面语言
+
+`src/i18n.rs` 管理界面语言和文案。静态文案在 `messages!` 中成对添加，包含参数的提示由方法格式化。应用和 GPUI 组件共用 `zh-CN` 或 `en`。启动和切换时调用 `gpui_kit::component::set_locale`，窗口刷新时沿用各标签的编辑组件。
+
+偏好保存在 `dirs::data_local_dir()` 下的 `Nodepad/locale`。只在切换时写入语言代码，通过同目录临时文件替换，独立于最近记录。用 `cargo test --locked i18n` 检查偏好读写，用 `cargo test --locked editor` 检查切换、撤销和英文保存冲突。测试不会改写用户的真实设置。
+
 ## 代码编辑测试
 
 - 运行 `cargo test --locked language` 检查扩展名、回退和 21 种语法的示例。每个语法样本都要求产生至少一个带颜色的片段。分别在窗口中检查 Markdown 代码块、HTML/XML 属性和 JSON 键值的配色。
@@ -111,6 +117,6 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 - `src/editor/save.rs` 处理保存快照、排队、另存路径冲突和保存后的关闭。`src/editor/external.rs` 处理外部变化、重新加载和保存冲突。
 - `src/recent.rs` 用 `dirs::data_local_dir()` 定位用户数据目录，以 JSON 路径数组存储最近记录。位置和清空操作见[使用说明](usage.md#打开和切换文件)。
 - `src/editor/indent.rs` 处理回车。JSON 单光标换行按字节扫描光标前的文本，不复制整份文件。双引号字符串中的括号与转义引号不参与层级计算。耗时随光标前的文本量增长，超大 JSON 尚未专项优化。
-- `src/editor/navigation.rs` 管理底栏、语言菜单和行号跳转。
+- `src/editor/navigation.rs` 管理标题栏界面语言菜单、底栏语法菜单和行号跳转。
 - `src/language.rs` 定义后缀、语法标识和缩进宽度。XML、INI、PowerShell 使用各自语法包的高亮查询，其余使用 GPUI Kit 的配置。
 - `src/editor/tests.rs` 在 GPUI 测试窗口中验证输入和快捷键。模拟输入无法验证系统输入法的候选框位置。

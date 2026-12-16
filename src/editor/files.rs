@@ -24,7 +24,12 @@ impl Editor {
                         editor.open_files(paths, window, cx)
                     }
                     Ok(Ok(_)) => editor.focus_text(window, cx),
-                    _ => editor.show_error("打开失败", "无法使用系统文件选择器。", window, cx),
+                    _ => editor.show_error(
+                        editor.ui.open_failed(),
+                        editor.ui.picker_failed(),
+                        window,
+                        cx,
+                    ),
                 }
             });
         })
@@ -100,12 +105,8 @@ impl Editor {
                     editor.switch_to(index, window, cx);
                 }
                 if let Some(first) = failures.first() {
-                    let title = if failures.len() == 1 {
-                        "无法打开文件".to_owned()
-                    } else {
-                        format!("有 {} 个文件无法打开", failures.len())
-                    };
-                    editor.show_error(&title, first, window, cx);
+                    let title = editor.ui.open_failures(failures.len());
+                    editor.show_error(&title, &first.message(editor.ui), window, cx);
                 }
             });
         })
@@ -132,12 +133,17 @@ impl Editor {
                         editor.switch_to(editor.active, window, cx);
                     }
                     Ok(_) => editor.show_error(
-                        "已取消重新加载",
-                        "读取期间正文发生变化，已保留当前编辑。",
+                        editor.ui.reload_cancelled(),
+                        editor.ui.reload_edited(),
                         window,
                         cx,
                     ),
-                    Err(reason) => editor.show_error("无法打开文件", &reason, window, cx),
+                    Err(reason) => editor.show_error(
+                        editor.ui.open_failed(),
+                        &reason.message(editor.ui),
+                        window,
+                        cx,
+                    ),
                 }
             });
         })
@@ -165,11 +171,12 @@ impl Editor {
         let handle = cx.weak_entity();
         let focus = self.current().text.read(cx).focus_handle(cx);
         let readonly = self.current().document.format.read_only();
+        let ui = self.ui;
         Button::new("file-menu")
             .ghost()
             .small()
             .compact()
-            .label("文件")
+            .label(ui.file())
             .dropdown_caret(true)
             .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, window, cx| {
                 let paths = handle
@@ -186,21 +193,26 @@ impl Editor {
                     .min_w(px(244.))
                     .max_w(width)
                     .max_h(height)
-                    .menu_with_icon("新建", IconName::FilePlus, Box::new(NewFile))
-                    .menu_with_icon("打开文件…", IconName::FolderOpen, Box::new(OpenFile))
+                    .menu_with_icon(ui.new_file(), IconName::FilePlus, Box::new(NewFile))
+                    .menu_with_icon(ui.open(), IconName::FolderOpen, Box::new(OpenFile))
                     .separator()
-                    .menu_with_icon_and_disabled("保存", IconName::Save, Box::new(Save), readonly)
                     .menu_with_icon_and_disabled(
-                        "另存为…",
+                        ui.save(),
+                        IconName::Save,
+                        Box::new(Save),
+                        readonly,
+                    )
+                    .menu_with_icon_and_disabled(
+                        ui.save_as_dialog(),
                         IconName::SavePen,
                         Box::new(SaveAs),
                         readonly,
                     )
-                    .menu_with_icon("关闭标签", IconName::X, Box::new(CloseTab))
+                    .menu_with_icon(ui.close_tab(), IconName::X, Box::new(CloseTab))
                     .separator()
-                    .label("最近打开");
+                    .label(ui.recent());
                 if paths.is_empty() {
-                    return menu.item(PopupMenuItem::new("暂无记录").disabled(true));
+                    return menu.item(PopupMenuItem::new(ui.no_recent()).disabled(true));
                 }
                 for path in paths {
                     let target = handle.clone();
@@ -252,11 +264,11 @@ impl Editor {
                 let target = handle.clone();
                 menu.separator()
                     .item(
-                        PopupMenuItem::new("清空最近记录").on_click(move |_, window, cx| {
+                        PopupMenuItem::new(ui.clear_recent()).on_click(move |_, window, cx| {
                             let _ = target.update(cx, |editor, cx| {
                                 if let Err(err) = editor.recent.clear() {
                                     editor.show_error(
-                                        "无法清空最近记录",
+                                        ui.clear_failed(),
                                         &err.to_string(),
                                         window,
                                         cx,

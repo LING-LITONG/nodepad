@@ -1,12 +1,22 @@
-# Nodepad 0.5.0 使用说明
+# Nodepad 0.5.1 使用说明
 
 ## 试用 Windows x64 版
 
-1. 解压 `releases/0.5.0/Nodepad-Windows-x64.zip`。双击 `nodepad.exe`，按 `Ctrl+O` 选择同目录的 `main.cpp`。也可以把文件拖到窗口或程序图标上。
+1. 解压 `releases/0.5.1/Nodepad-Windows-x64.zip`。双击 `nodepad.exe`，按 `Ctrl+O` 选择同目录的 `main.cpp`。也可以把文件拖到窗口或程序图标上。
 2. 按 `Ctrl+G`，输入 `12` 后回车。光标跳到第 12 行开头，可以直接编辑。试试把 `return 0;` 改成 `return 1;`。
 3. 标签出现蓝点后，打开同目录的 `hello.py`。按 `Ctrl+Shift+Tab` 回到 `main.cpp`，按 `Ctrl+S` 保存。确认蓝点消失。想保留原件可直接按 `Ctrl+Shift+S` 另存，成功后会继续编辑副本。
 
-![在 Wine 中运行 0.5.0 Windows 版，同时打开 C++、Python、JSON 和中文文本](images/2026-12-16-windows-0.5.0-tabs.png)
+## 切换界面语言
+
+默认使用简体中文。点击左上角“文件”旁的 **简体中文**，选择 **English** 即时切换。点 **English → 简体中文** 可以切回。下次启动会沿用上次选择。
+
+To switch to English, open **简体中文** next to **文件** in the top left and select **English**. To switch back, choose **English → 简体中文**.
+
+文件名、正文、选区、未保存的修改和撤销记录都会保留。右下角的“纯文本 / Plain Text”、C++、Python 等选项单独控制当前标签的语法高亮。系统文件选择器和部分错误详情跟随操作系统。
+
+语言偏好保存在最近文件记录同目录的 `locale` 文件中。配置缺失或无效时使用简体中文。偏好写入失败时会提示，本次窗口仍可使用刚选的语言。
+
+![Windows 版英文界面，中文文件名、中文注释和 C++ 高亮保持原样](images/2026-12-16-windows-0.5.1-english.png)
 
 截图来自[配置过的 Wine 环境](development.md#交叉构建与试用包验证)。Windows 程序未签名。
 
@@ -27,7 +37,7 @@
 
 第一次打开文件会复用未编辑的启动空白页。新建的空白页会作为独立标签保留。批量打开时，最后一个成功打开或定位的文件成为当前标签。遇到目录、无效路径或编码错误时会提示，其他可读文件照常打开。
 
-切换标签时不用先保存。每个标签独立保留选区、光标、滚动位置、语言、撤销和重做记录。`Ctrl+S` 只保存当前标签。另存为时，请选择其他标签没有打开的路径。
+切换标签时不用先保存。每个标签独立保留选区、光标、滚动位置、语法高亮、撤销和重做记录。`Ctrl+S` 只保存当前标签。另存为时，请选择其他标签没有打开的路径。
 
 最近记录只在本机保存最多 10 条路径，来自成功打开或另存的文件，按最近使用时间排列。Windows 使用 `%LOCALAPPDATA%\Nodepad\recent.json`，Linux 使用 `$XDG_DATA_HOME/Nodepad/recent.json`，默认在 `~/.local/share/Nodepad/` 下。
 
@@ -51,7 +61,7 @@
 
 - 底栏显示行、列、语言、编码和换行。行列从 1 开始，长行折行不会重复编号。窄窗口中保存和另存为缩为图标，行列简写为 `12:1`，编码和换行暂时隐藏。
 - 按 `Ctrl+G` 或点击行列位置，输入行号并回车。无效行号会标红有效范围。按 `Esc` 取消跳转，原来的选区仍保留。
-- 点击底栏语言名称可临时切换。例如 `.h` 默认用 C，可改为 C++。在未命名文档粘贴一段 JSON 后，点击“纯文本”并选择 JSON。切换时保留内容、选区和撤销记录。另存到新路径后按新文件名识别。
+- 点击底栏的语言名称可临时切换语法高亮。例如 `.h` 默认用 C，可改为 C++。在未命名文档粘贴一段 JSON 后，点击“纯文本”并选择 JSON。切换时保留内容、选区和撤销记录。另存到新路径后按新文件名识别。
 - 在 C/C++ 代码块的 `{` 或 Python 语句末尾的 `:` 后回车，默认多缩进 4 个空格。当前行只用制表符缩进时沿用制表符。JSON 对象和数组每级 2 个空格。例如在 `{"a":[1,2]}` 的逗号后回车，数字 `2` 前会有 4 个空格。Markdown 正文行末的括号不会额外增加缩进。纯文本直接换行。保存时不会格式化全文，未写完的 JSON 也能保存。
 
 ### 按扩展名识别的语言
@@ -91,7 +101,7 @@
 
 ## Linux 试用注意事项
 
-- 解压 `releases/0.5.0/Nodepad-Linux-x86_64.tar.gz`，进入 `nodepad-0.5.0`，在图形桌面的终端运行 `./nodepad main.cpp`。该包在 Ubuntu 24.04 x86_64 构建，依赖系统图形库、字体和桌面服务。
+- 解压 `releases/0.5.1/Nodepad-Linux-x86_64.tar.gz`，进入 `nodepad-0.5.1`，在图形桌面的终端运行 `./nodepad main.cpp`。该包在 Ubuntu 24.04 x86_64 构建，依赖系统图形库、字体和桌面服务。
 - `Ctrl+O`、首次保存和另存为需要桌面文件选择服务。在 Ubuntu 24.04 上用 GTK 文件选择器验证过。
 - X11 下使用 Fcitx5 拼音时，刚启动的窗口偶尔无法切换到中文。输入前请确认候选词出现，遇到问题可先粘贴中文。
 - X11 下关闭提示中的 `Esc` 无法取消关闭，请用鼠标点击“取消”。保存失败提示可能只显示路径的前半部分。详见[问题清单](issues.md)。
@@ -105,4 +115,4 @@ cargo run --locked
 cargo run --locked -- src/main.rs src/editor.rs "周五 待办.txt"
 ```
 
-[0.4.0 的文件菜单](images/2026-12-16-windows-0.4.0-files.png)、[0.3.0 的跳行截图](images/2026-12-16-windows-0.3.0-wine.png)、[0.2.0 的 Wine 截图](images/2026-12-16-windows-0.2.0-wine.png)和 0.1.0 的 [Linux 截图](images/2026-12-16-linux-prototype.png)和 [Wine 截图](images/2026-12-16-windows-wine.png)仅供历史对照。
+[0.5.0 的多标签界面](images/2026-12-16-windows-0.5.0-tabs.png)、[0.4.0 的文件菜单](images/2026-12-16-windows-0.4.0-files.png)、[0.3.0 的跳行截图](images/2026-12-16-windows-0.3.0-wine.png)、[0.2.0 的 Wine 截图](images/2026-12-16-windows-0.2.0-wine.png)和 0.1.0 的 [Linux 截图](images/2026-12-16-linux-prototype.png)和 [Wine 截图](images/2026-12-16-windows-wine.png)仅供历史对照。

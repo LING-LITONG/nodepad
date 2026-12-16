@@ -7,7 +7,7 @@ use std::{path::Path, sync::Once};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Language {
     pub id: &'static str,
-    pub label: &'static str,
+    label: &'static str,
     extensions: &'static [&'static str],
 }
 
@@ -21,6 +21,14 @@ impl Language {
             id,
             label,
             extensions,
+        }
+    }
+
+    pub fn label(self, ui: crate::i18n::UiLanguage) -> &'static str {
+        if self == PLAIN {
+            ui.plain_text()
+        } else {
+            self.label
         }
     }
 
@@ -57,7 +65,7 @@ impl Language {
     }
 }
 
-pub const PLAIN: Language = Language::new("text", "纯文本", &["txt", "log"]);
+pub const PLAIN: Language = Language::new("text", "Plain Text", &["txt", "log"]);
 
 pub const LANGUAGES: &[Language] = &[
     PLAIN,

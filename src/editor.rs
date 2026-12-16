@@ -1,5 +1,7 @@
 use crate::{
+    OpenError,
     document::{Document, Endings, Version},
+    i18n::UiLanguage,
     language::{self, Language, PLAIN},
 };
 use gpui_kit::{
@@ -88,7 +90,8 @@ pub struct Editor {
     tab_scroll: gpui_kit::ScrollHandle,
     recent: crate::recent::RecentFiles,
     dragging: Option<gpui_kit::ExternalPaths>,
-    startup_error: Option<String>,
+    ui: UiLanguage,
+    startup_error: Option<OpenError>,
     code_font: SharedString,
     jump: Option<Entity<InputState>>,
     activity: Activity,
@@ -144,22 +147,15 @@ impl Buffer {
 
 impl Editor {
     pub fn start(
-        initial: Result<Document, String>,
+        initial: Result<Document, OpenError>,
+        ui: UiLanguage,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        match initial {
-            Ok(doc) => Self::new(doc, window, cx),
-            Err(reason) => {
-                let mut editor = Self::new(Document::default(), window, cx);
-                editor.startup_error = Some(reason);
-                window.set_window_title("无法打开文件 — Nodepad");
-                editor
-            }
-        }
-    }
-
-    fn new(document: Document, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let (document, startup_error) = match initial {
+            Ok(doc) => (doc, None),
+            Err(err) => (Document::default(), Some(err)),
+        };
         let handle = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
             handle
@@ -191,7 +187,8 @@ impl Editor {
             tabs: vec![Buffer::new(document, window, cx)],
             active: 0,
             tab_scroll: gpui_kit::ScrollHandle::new(),
-            startup_error: None,
+            ui,
+            startup_error,
             code_font: crate::code_font::select(cx),
             jump: None,
             activity: Activity::Idle,
@@ -219,7 +216,10 @@ impl Editor {
     }
 
     fn label(&self) -> String {
-        self.current().label()
+        if self.startup_error.is_some() {
+            return self.ui.open_failed().to_owned();
+        }
+        self.current().label(self.ui)
     }
 
     fn is_dirty(&self, cx: &App) -> bool {
@@ -255,7 +255,7 @@ impl Editor {
             PromptLevel::Critical,
             title,
             Some(reason),
-            &[PromptButton::ok("确定")],
+            &[PromptButton::ok(self.ui.ok())],
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {
@@ -345,6 +345,7 @@ impl Render for Editor {
                             .pr_2()
                             .min_w_0()
                             .child(self.file_menu(cx))
+                            .child(self.ui_language_menu(cx))
                             .child(div().w(px(1.)).h(px(15.)).bg(theme.border).flex_shrink_0())
                             .child(div().text_sm().child("Nodepad"))
                             .when_some(
@@ -367,14 +368,18 @@ impl Render for Editor {
                     ),
             )
             .child(self.tab_bar(cx))
-            .when_some(self.startup_error.clone(), |column, reason| {
+            .when_some(self.startup_error.as_ref(), |column, reason| {
                 column.child(
                     div()
                         .p_3()
                         .bg(theme.muted)
                         .text_sm()
-                        .child("无法打开文件")
-                        .child(div().text_color(theme.danger).child(reason)),
+                        .child(self.ui.open_failed())
+                        .child(
+                            div()
+                                .text_color(theme.danger)
+                                .child(reason.message(self.ui)),
+                        ),
                 )
             })
             .when_some(self.current().external, |column, version| {
@@ -391,7 +396,7 @@ impl Render for Editor {
                     .capture_action(cx.listener(Self::before_enter))
                     .child(
                         CodeEditor::new(&self.current().text)
-                            .aria_label("正文")
+                            .aria_label(self.ui.contents())
                             .w_full()
                             .h(relative(1.))
                             .appearance(false)

@@ -15,18 +15,18 @@ impl Buffer {
         self.document.path.as_deref()?.file_name()?.to_str()
     }
 
-    pub(super) fn name(&self) -> String {
+    pub(super) fn name(&self, ui: UiLanguage) -> String {
         match (self.filename(), self.untitled) {
             (Some(name), _) => name.to_owned(),
-            (None, 1) => "未命名".to_owned(),
-            (None, n) => format!("未命名 {n}"),
+            (None, 1) => ui.untitled().to_owned(),
+            (None, n) => format!("{} {n}", ui.untitled()),
         }
     }
 
-    pub(super) fn label(&self) -> String {
-        let name = self.name();
+    pub(super) fn label(&self, ui: UiLanguage) -> String {
+        let name = self.name(ui);
         if self.document.format.read_only() {
-            format!("{name}（只读）")
+            ui.read_only_title(&name)
         } else if self.dirty {
             format!("{name} *")
         } else {
@@ -136,7 +136,7 @@ impl Editor {
         let theme = cx.theme();
         let active = self.active == index;
         let id = tab.text.entity_id();
-        let label = tab.name();
+        let label = tab.name(self.ui);
         let tooltip = tab
             .document
             .path
@@ -155,7 +155,7 @@ impl Editor {
             .id(("tab", id))
             .role(gpui_kit::Role::Tab)
             .aria_selected(active)
-            .aria_label(tab.label())
+            .aria_label(tab.label(self.ui))
             .test_support()
             .flex()
             .flex_shrink_0()
@@ -231,8 +231,8 @@ impl Editor {
                     .small()
                     .compact()
                     .icon(IconName::X)
-                    .accessibility_label(format!("关闭{}", tab.name()))
-                    .tooltip("关闭标签")
+                    .accessibility_label(self.ui.close_named(&tab.name(self.ui)))
+                    .tooltip(self.ui.close_tab())
                     .on_click(cx.listener(move |editor, _, window, cx| {
                         cx.stop_propagation();
                         editor.close_tab(index, window, cx);
@@ -254,7 +254,7 @@ impl Editor {
                 div()
                     .id("tab-strip")
                     .role(gpui_kit::Role::TabList)
-                    .aria_label("已打开的文档")
+                    .aria_label(self.ui.open_documents())
                     .flex()
                     .h_full()
                     .flex_1()
@@ -313,8 +313,8 @@ impl Editor {
                             .small()
                             .ghost()
                             .icon(IconName::Plus)
-                            .accessibility_label("新建标签")
-                            .tooltip("新建标签  Ctrl+N")
+                            .accessibility_label(self.ui.new_tab())
+                            .tooltip(format!("{}  Ctrl+N", self.ui.new_tab()))
                             .on_click(
                                 cx.listener(|editor, _, window, cx| editor.new_tab(window, cx)),
                             ),
@@ -329,8 +329,8 @@ impl Editor {
             .small()
             .ghost()
             .icon(IconName::ChevronDown)
-            .accessibility_label("所有标签")
-            .tooltip("所有标签")
+            .accessibility_label(self.ui.all_tabs())
+            .tooltip(self.ui.all_tabs())
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
                 let mut menu = menu
                     .scrollable(true)
@@ -344,7 +344,7 @@ impl Editor {
                             .iter()
                             .enumerate()
                             .map(|(index, tab)| {
-                                let mut label = tab.label();
+                                let mut label = tab.label(editor.ui);
                                 if let Some(parent) =
                                     tab.document.path.as_deref().and_then(Path::parent)
                                     && !parent.as_os_str().is_empty()

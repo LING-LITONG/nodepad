@@ -55,20 +55,15 @@ impl Editor {
 
     fn prompt_close(&mut self, mut action: Closing, window: &mut Window, cx: &mut Context<Self>) {
         self.activity = Activity::Prompt;
-        let name = self.current().name();
-        let question = if name.chars().count() > 9 {
-            "要保存对当前文件的修改吗？".to_owned()
-        } else {
-            format!("要保存对“{name}”的修改吗？")
-        };
+        let question = self.ui.save_question(&self.current().name(self.ui));
         let answer = window.prompt(
             PromptLevel::Warning,
             &question,
-            Some("选择放弃将丢失未保存的修改。"),
+            Some(self.ui.discard_warning()),
             &[
-                PromptButton::ok("保存"),
-                PromptButton::new("放弃"),
-                PromptButton::cancel("取消"),
+                PromptButton::ok(self.ui.save()),
+                PromptButton::new(self.ui.discard()),
+                PromptButton::cancel(self.ui.cancel()),
             ],
             cx,
         );

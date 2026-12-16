@@ -6,6 +6,22 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
+/// Preserve the reason across background I/O until the UI formats it.
+#[derive(Debug)]
+pub enum FileProblem {
+    NotFile,
+    MixedEndings,
+    ReadOnly,
+}
+
+impl std::error::Error for FileProblem {}
+
+impl std::fmt::Display for FileProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(crate::i18n::UiLanguage::English.file_problem(self))
+    }
+}
+
 /// Last successfully loaded or saved text. The live buffer belongs to the editor.
 #[derive(Debug, Default)]
 pub struct Document {
@@ -28,7 +44,7 @@ impl Version {
         match fs::metadata(path) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Self::Missing),
             Err(e) => return Err(e),
-            Ok(meta) if !meta.is_file() => return Err(io::Error::other("请选择普通文件。")),
+            Ok(meta) if !meta.is_file() => return Err(io::Error::other(FileProblem::NotFile)),
             Ok(_) => {}
         }
         let mut file = File::open(path)?;
@@ -84,7 +100,7 @@ pub fn load(path: &Path) -> io::Result<Document> {
     if !fs::metadata(path)?.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "请选择普通文件，暂不支持目录或设备。",
+            FileProblem::NotFile,
         ));
     }
     let mut text = fs::read_to_string(path)?;
@@ -133,7 +149,7 @@ impl Format {
         expected: Option<Version>,
     ) -> io::Result<WriteOutcome> {
         if self.read_only() {
-            return Err(io::Error::other("文件混用换行符，仅供读取。"));
+            return Err(io::Error::other(FileProblem::MixedEndings));
         }
         replace_file(path, expected, |file| {
             let mut digest = Sha256::new();
@@ -171,11 +187,11 @@ fn replace_file(
     write: impl FnOnce(&mut File) -> io::Result<Version>,
 ) -> io::Result<WriteOutcome> {
     let permissions = match fs::symlink_metadata(path) {
-        Ok(meta) if !meta.is_file() => return Err(io::Error::other("请选择普通文件。")),
+        Ok(meta) if !meta.is_file() => return Err(io::Error::other(FileProblem::NotFile)),
         Ok(meta) if meta.permissions().readonly() => {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                "目标文件为只读。",
+                FileProblem::ReadOnly,
             ));
         }
         Ok(meta) => Some(meta.permissions()),

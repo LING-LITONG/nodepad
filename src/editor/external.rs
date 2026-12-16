@@ -57,15 +57,15 @@ impl Editor {
             .border_color(cx.theme().border)
             .text_sm()
             .child(div().flex_1().min_w_0().truncate().child(if missing {
-                "磁盘文件已删除"
+                self.ui.file_deleted()
             } else {
-                "文件已在外部修改"
+                self.ui.file_changed()
             }))
             .child(
                 Button::new("keep")
                     .small()
                     .ghost()
-                    .label("保留当前")
+                    .label(self.ui.keep())
                     .on_click(cx.listener(|editor, _, window, cx| {
                         let tab = &mut editor.tabs[editor.active];
                         tab.dismissed = tab.external.take();
@@ -77,16 +77,21 @@ impl Editor {
                 row.child(
                     Button::new("reload")
                         .small()
-                        .label("重新加载")
+                        .label(self.ui.reload())
                         .on_click(cx.listener(|editor, _, window, cx| editor.reload(window, cx))),
                 )
             })
             .when(
                 missing && !self.current().document.format.read_only(),
                 |row| {
-                    row.child(Button::new("copy-out").small().label("另存为…").on_click(
-                        cx.listener(|editor, _, window, cx| editor.save(SaveMode::As, window, cx)),
-                    ))
+                    row.child(
+                        Button::new("copy-out")
+                            .small()
+                            .label(self.ui.save_as_dialog())
+                            .on_click(cx.listener(|editor, _, window, cx| {
+                                editor.save(SaveMode::As, window, cx)
+                            })),
+                    )
                 },
             )
     }
@@ -105,9 +110,12 @@ impl Editor {
         self.activity = Activity::Prompt;
         let answer = window.prompt(
             PromptLevel::Warning,
-            "要从磁盘重新加载吗？",
-            Some("重新加载将丢失当前未保存的修改。"),
-            &[PromptButton::cancel("取消"), PromptButton::new("重新加载")],
+            self.ui.reload_question(),
+            Some(self.ui.reload_warning()),
+            &[
+                PromptButton::cancel(self.ui.cancel()),
+                PromptButton::new(self.ui.reload()),
+            ],
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {
@@ -136,17 +144,25 @@ impl Editor {
         self.tabs[self.active].dismissed = None;
         self.activity = Activity::Prompt;
         let (title, reason, confirm) = if version == Version::Missing {
-            ("原文件已被删除", "要在原位置重新创建文件吗？", "重新创建")
+            (
+                self.ui.original_deleted(),
+                self.ui.recreate_question(),
+                self.ui.recreate(),
+            )
         } else {
-            ("文件已在外部修改", "覆盖将丢失磁盘上的更改。", "覆盖")
+            (
+                self.ui.file_changed(),
+                self.ui.overwrite_warning(),
+                self.ui.overwrite(),
+            )
         };
         let answer = window.prompt(
             PromptLevel::Warning,
             title,
             Some(reason),
             &[
-                PromptButton::cancel("取消"),
-                PromptButton::new("另存为"),
+                PromptButton::cancel(self.ui.cancel()),
+                PromptButton::new(self.ui.save_as()),
                 PromptButton::new(confirm),
             ],
             cx,

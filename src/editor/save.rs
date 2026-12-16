@@ -29,6 +29,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let ui = self.ui;
         let path = self.current().document.path.clone();
         let chooser = if mode == SaveMode::As || path.is_none() {
             let directory = path
@@ -37,7 +38,7 @@ impl Editor {
                 .unwrap_or_else(|| Path::new(""));
             Some(cx.prompt_for_new_path(
                 directory,
-                Some(self.current().filename().unwrap_or("未命名.txt")),
+                Some(self.current().filename().unwrap_or(ui.default_filename())),
             ))
         } else {
             if mode == SaveMode::Current
@@ -73,7 +74,7 @@ impl Editor {
                 let destination = match chooser {
                     Some(choice) => choice
                         .await
-                        .map_err(|_| "无法打开保存对话框。".to_owned())?
+                        .map_err(|_| ui.save_picker_failed().to_owned())?
                         .map_err(|err| err.to_string())?,
                     None => path.clone(),
                 };
@@ -90,7 +91,7 @@ impl Editor {
                     let same_destination =
                         |p: &PathBuf| path_keys(p).any(|key| destination_keys.contains(&key));
                     if other_paths.iter().any(same_destination) {
-                        return Err("文件已在其他标签中打开，请换一个路径。".into());
+                        return Err(ui.already_open().into());
                     }
                     // Save As to the current file must not bypass the conflict check.
                     let expected = match mode {
@@ -104,7 +105,9 @@ impl Editor {
                     let text = to_write.to_string();
                     let outcome = format
                         .write_checked(&destination, &text, expected)
-                        .map_err(|err| format!("{}\n{err}", destination.display()))?;
+                        .map_err(|err| {
+                            format!("{}\n{}", destination.display(), ui.io_error(&err))
+                        })?;
                     match outcome {
                         WriteOutcome::Saved(version) => Ok(SaveResult::Saved(Document {
                             path: Some(destination),
@@ -162,9 +165,7 @@ impl Editor {
                         editor.resolve_conflict(version, snapshot, after, window, cx);
                     }
                     Ok(SaveResult::Cancelled) => editor.focus_text(window, cx),
-                    Err(reason) => {
-                        editor.show_error("保存失败，请重试或另存为。", &reason, window, cx)
-                    }
+                    Err(reason) => editor.show_error(ui.save_failed(), &reason, window, cx),
                 }
                 cx.notify();
             });
