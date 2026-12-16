@@ -8,7 +8,7 @@
 
 ![在 Wine 中运行 0.5.0 Windows 版，同时打开 C++、Python、JSON 和中文文本](images/2026-12-16-windows-0.5.0-tabs.png)
 
-截图来自[配置过的 Wine 环境](development.md#交叉构建与试用包验证)。Windows 程序未签名，桌面操作待实机验收。
+截图来自[配置过的 Wine 环境](development.md#交叉构建与试用包验证)。Windows 程序未签名。
 
 ## 打开和切换文件
 

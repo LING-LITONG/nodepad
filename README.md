@@ -8,7 +8,7 @@
 
 解压 Windows x64 试用包，双击 `nodepad.exe`，把 `main.cpp` 拖到窗口中，按 `Ctrl+G`，输入 `12` 并回车。修改一行后按 `Ctrl+S` 保存。点击底栏的语言名称即可切换高亮。
 
-支持带或不带 BOM 的 UTF-8。混合换行文件只读。已在 Linux 和 Wine 环境检查，Windows 实机验收待完成。
+支持带或不带 BOM 的 UTF-8。混合换行文件只读。0.4.0 和 0.5.0 均已通过用户验收。
 
 准备好[开发环境](doc/development.md)后，在仓库根目录运行 `cargo run --locked`，或用 `cargo run --locked -- src/main.rs` 打开源码。
 
