@@ -43,12 +43,33 @@ fn main() {
         cx.spawn(async move |cx| match opening.await {
             Ok(_) => cx.update(|cx| cx.activate(true)),
             Err(error) => {
-                eprintln!("无法打开 Nodepad 窗口：{error}");
+                report_window_error(&format!("无法打开 Nodepad 窗口。\n\n{error:#}"));
                 cx.update(|cx| cx.quit());
             }
         })
         .detach();
     });
+}
+
+fn report_window_error(message: &str) {
+    eprintln!("{message}");
+    // The Windows release has no console, and GPUI has no window to show the error in.
+    #[cfg(windows)]
+    {
+        use windows::{
+            Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW},
+            core::{HSTRING, w},
+        };
+        // SAFETY: No parent window is required. Both strings live through this synchronous call.
+        unsafe {
+            MessageBoxW(
+                None,
+                &HSTRING::from(message),
+                w!("Nodepad"),
+                MB_OK | MB_ICONERROR,
+            );
+        }
+    }
 }
 
 fn open(path: Option<&Path>) -> Result<(String, Document), String> {
