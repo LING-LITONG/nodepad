@@ -36,7 +36,7 @@ cargo build --release --locked
 
 运行窗口还需要可用的图形会话、图形驱动和中文字体。实际启动方法见[使用说明](usage.md)。内存有限时可设置 `CARGO_PROFILE_DEV_DEBUG=0` 减少调试信息。
 
-以下命令可在 Linux 上检查 Windows 目标的应用和测试代码，需要 LLVM 提供的 `llvm-rc`。
+以下命令可在 Linux 上检查 Windows 目标的应用和测试代码，需要 LLVM 提供的 `llvm-rc`。0.3.0 增加了 Tree-sitter 的 C 源码，先按下节设置目标 C 编译器和头文件。
 
 ```sh
 rustup target add x86_64-pc-windows-msvc
@@ -50,23 +50,37 @@ cargo check --locked --all-targets --target x86_64-pc-windows-msvc
 2026-12-16 在 Ubuntu 上使用 Rust 1.100.1、LLVM 18、Windows SDK 10.0.26100.3916 和 MSVC 14.44.35207 的 x64 库。准备好上面的 Rust 目标后，还需要以下输入。
 
 - 将 Windows SDK 的 UM、UCRT 及 MSVC x64 库放在链接器可查找的目录中。Linux 区分文件名大小写，注意库名和调试符号文件名。
+- 0.3.0 增加语法包。用 Clang 18 的 `clang-cl` 和 `llvm-lib` 编译目标端的 C 源码。例子中的 `vc` 对应 MSVC 的 `include`，`ucrt`、`shared` 和 `um` 对应 SDK 的同名头文件目录。在 Linux 上需处理 SDK 的大小写差异，例如为 `DriverSpecs.h` 的不同引用拼写提供同文件链接。
 - 用与 `Cargo.lock` 一致的 `gpui_renderer_d3d11` 的 `src/shaders.hlsl`。可从相同源码的 Windows 发布构建中取出 16 个 `.cso`，也可按该包 `build.rs` 的模块列表用 SDK 的 `fxc.exe` 编译。本次在 Wine 下运行 `fxc.exe`，对每个模块分别以 `<模块>_vertex`、`<模块>_fragment` 为入口，使用 `vs_4_1`、`ps_4_1` 和 `/O3`，输出 `<模块>_vs.cso` 和 `<模块>_ps.cso`。
 
 以下示例中的目录需替换为实际绝对路径。在已有图形会话、Wine 和相应编译工具的环境中执行。
 
 ```sh
+headers=/path/to/headers
+export CC_x86_64_pc_windows_msvc=clang-cl
+export CXX_x86_64_pc_windows_msvc=clang-cl
+export AR_x86_64_pc_windows_msvc=llvm-lib
+export CFLAGS_x86_64_pc_windows_msvc="-I$headers/vc -I$headers/ucrt -I$headers/shared -I$headers/um"
+export CXXFLAGS_x86_64_pc_windows_msvc="$CFLAGS_x86_64_pc_windows_msvc"
 export LIB=/path/to/x64-libs
 export GPUI_SHADERS_DIR=/path/to/shaders
 export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=lld-link
 export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER=/path/to/wine64
+cargo clippy --locked --all-targets --target x86_64-pc-windows-msvc -- -D warnings
 cargo test --locked --target x86_64-pc-windows-msvc
 cargo build --release --locked --target x86_64-pc-windows-msvc
 llvm-readobj --file-headers --coff-imports target/x86_64-pc-windows-msvc/release/nodepad.exe
 ```
 
-发布前检查 PE 头为 AMD64 和 Windows GUI、导入表无动态 VC++ 运行库、全部 16 份着色器字节码已嵌入。此次手工打包只包含 `nodepad.exe`、UTF-8 BOM 与 CRLF 格式的 `周五 待办.txt` 和 `使用说明.txt`。解压后比对程序字节并运行窗口检查。
+发布前检查 PE 头为 AMD64 和 Windows GUI、导入表无动态 VC++ 运行库、全部 16 份着色器字节码已嵌入。0.3.0 的 Windows ZIP 包含 `nodepad.exe`、`main.cpp`、`hello.py`、`settings.json`、`周五 待办.txt` 和 `使用说明.txt`。Linux 压缩包使用 Linux 可执行文件和相同示例，保留执行权限。解压后比对程序字节并运行窗口检查。
 
 Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 12.0-rc2，单独配置 DirectWrite、TextShaping 和文泉驿正黑字体，用 `GPUI_DISABLE_DIRECT_COMPOSITION=1` 切换显示方式，并用测试替身模拟 Wine 未实现的 Direct Manipulation 触控初始化。这些设置和组件只用于测试环境。交付的程序未修改 GPUI，压缩包不含兼容层。保留默认显示方式可在该环境复现 DirectX 初始化失败，检查系统错误对话框。
+
+## 代码编辑测试
+
+- 运行 `cargo test --locked language` 检查扩展名、回退和 21 种语法的示例。每个语法样本都要求产生至少一个带颜色的片段。分别在窗口中检查 Markdown 代码块、HTML/XML 属性和 JSON 键值的配色。
+- 运行 `cargo test --locked editor` 检查缩进、撤销、行号、选区、跳转、语言切换和另存失败。运行 `cargo test --locked window_icons` 核对嵌入图标。
+- 用[阶段 03 清单](plans/2026-12-16-单文件代码编辑.md#开发顺序与验收)复测发布包。输入两行相同数量的 `i` 和 `W`，末尾各加一条竖线检查等宽对齐，再打开中文注释样本确认字形。包含 BOM、CRLF 和制表符的源码只改一行，重开后与只改目标字节的预期文件比较。
 
 ## 保存测试与本地归档
 
@@ -74,11 +88,13 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 - 保存时创建同目录临时文件，写完后同步并替换目标。覆盖时复制普通文件权限，拒绝只读和非普通文件。文件替换可能改变文件标识、硬链接和平台特有元数据，不检测其他程序的并发写入。
 - Windows 的首次保存和另存为通过系统文件对话框完成。
 - Linux 首次保存和另存为需要桌面文件选择服务。此次在 Ubuntu 24.04 上用会话 D-Bus、`xdg-desktop-portal` 和 `xdg-desktop-portal-gtk` 验证。X11 使用 Xvfb 和 Openbox，Wayland 使用无头 Sway 并禁用 Xwayland。检查时用临时目录保存，分别比对原件和副本的字节。具体覆盖范围见[工作日志](WORK_LOG.md#2026-12-16--020-linux-原生版验证)。
-- 本地按版本放到 `releases/<版本号>/`，保存独立的 `nodepad.exe`、试用 ZIP 和 Git 源码归档。当前工作区已用 `.git/info/exclude` 忽略 `/releases/`，其他克隆需自行配置本地排除。打包时核对版本号与 `Cargo.toml` 一致，并对比解压后程序与构建产物。
+- 本地按版本放到 `releases/<版本号>/`，保存独立的 `nodepad.exe`、Windows 试用 ZIP、Linux 试用 tar.gz 和 Git 源码归档。当前工作区已用 `.git/info/exclude` 忽略 `/releases/`，其他克隆需自行配置本地排除。打包时核对版本号与 `Cargo.toml` 一致，并对比解压后程序与构建产物。
 
 ## 代码入口
 
 - `src/main.rs` 读取启动参数、创建窗口并跟随系统外观。Windows 窗口创建返回错误时，通过 `MessageBoxW` 显示错误链。
 - `src/document.rs` 读取 UTF-8 文件，记录格式，拒绝混合换行写入，提供临时文件替换逻辑。
 - `src/editor.rs` 处理标题、输入状态、保存快照、选择路径、错误提示和关闭保护。
+- `src/editor/navigation.rs` 管理底栏、语言菜单和行号跳转。
+- `src/language.rs` 定义后缀、语法标识和缩进宽度。XML、INI、PowerShell 使用各自语法包的高亮查询，其余使用 GPUI Kit 的配置。
 - `src/editor/tests.rs` 在 GPUI 测试窗口中验证输入和快捷键。模拟输入无法验证系统输入法的候选框位置。
