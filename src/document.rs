@@ -1,26 +1,103 @@
-use std::{io, path::Path};
+use std::{
+    fs::{self, File},
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
+use tempfile::NamedTempFile;
 
+/// Last successfully loaded or saved text. The live buffer belongs to the editor.
 #[derive(Debug, Default)]
 pub struct Document {
+    pub path: Option<PathBuf>,
     pub text: String,
-    pub read_only: bool,
+    pub format: Format,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Format {
+    pub bom: bool,
+    pub endings: Endings,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Endings {
+    #[cfg_attr(not(windows), default)]
+    Lf,
+    #[cfg_attr(windows, default)]
+    CrLf,
+    Mixed,
 }
 
 pub fn load(path: &Path) -> io::Result<Document> {
-    let mut text = std::fs::read_to_string(path)?;
-    if text.starts_with('\u{feff}') {
+    let mut text = fs::read_to_string(path)?;
+    let bom = text.starts_with('\u{feff}');
+    if bom {
         text.remove(0);
     }
-
-    // Detect mixed endings before normalizing the in-memory editing buffer.
-    let mut read_only = false;
-    if text.contains("\r\n") {
-        read_only = text
+    let endings = if text.contains("\r\n") {
+        let mixed = text
             .split_inclusive('\n')
             .any(|line| line.ends_with('\n') && !line.ends_with("\r\n"));
         text = text.replace("\r\n", "\n");
+        if mixed { Endings::Mixed } else { Endings::CrLf }
+    } else if text.contains('\n') {
+        Endings::Lf
+    } else {
+        Endings::default()
+    };
+    Ok(Document {
+        path: Some(path.to_owned()),
+        text,
+        format: Format { bom, endings },
+    })
+}
+
+impl Format {
+    pub fn read_only(self) -> bool {
+        self.endings == Endings::Mixed
     }
-    Ok(Document { text, read_only })
+
+    pub fn write(self, path: &Path, text: &str) -> io::Result<()> {
+        if self.read_only() {
+            return Err(io::Error::other("文件混用换行符，仅供读取。"));
+        }
+        replace_file(path, |file| {
+            if self.bom {
+                file.write_all("\u{feff}".as_bytes())?;
+            }
+            if self.endings == Endings::CrLf {
+                file.write_all(text.replace('\n', "\r\n").as_bytes())
+            } else {
+                file.write_all(text.as_bytes())
+            }
+        })
+    }
+}
+
+// Stage the entire file beside the destination so that an error before the
+// final rename cannot truncate the original, even when running out of space.
+fn replace_file(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
+    let permissions = match fs::symlink_metadata(path) {
+        Ok(meta) if !meta.is_file() => return Err(io::Error::other("请选择普通文件。")),
+        Ok(meta) if meta.permissions().readonly() => {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "目标文件为只读。",
+            ));
+        }
+        Ok(meta) => Some(meta.permissions()),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => None,
+        Err(err) => return Err(err),
+    };
+    let directory = path.parent().unwrap_or_else(|| Path::new("."));
+    let mut temp = NamedTempFile::new_in(directory)?;
+    write(temp.as_file_mut())?;
+    if let Some(permissions) = permissions {
+        temp.as_file().set_permissions(permissions)?;
+    }
+    temp.as_file().sync_all()?;
+    temp.persist(path).map_err(|err| err.error)?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -41,7 +118,7 @@ mod tests {
             fs::write(&path, source).unwrap();
             let doc = load(&path).unwrap();
             assert_eq!(doc.text, expected);
-            assert!(!doc.read_only);
+            assert!(!doc.format.read_only());
             assert_eq!(fs::read(&path).unwrap(), source.as_bytes());
         }
     }
@@ -53,7 +130,7 @@ mod tests {
         for source in ["a\r\nb\n", "a\nb\r\n"] {
             fs::write(&path, source).unwrap();
             let doc = load(&path).unwrap();
-            assert!(doc.read_only);
+            assert!(doc.format.read_only());
             assert_eq!(doc.text, "a\nb\n");
         }
     }
@@ -66,5 +143,94 @@ mod tests {
         fs::write(&path, [0xff]).unwrap();
         assert_eq!(load(&path).unwrap_err().kind(), io::ErrorKind::InvalidData);
         assert_eq!(fs::read(&path).unwrap(), [0xff]);
+    }
+
+    #[test]
+    fn edits_just_one_line_and_preserves_original_format() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("周五 待办.txt");
+        for bom in ["", "\u{feff}"] {
+            for eol in ["\n", "\r\n"] {
+                for end in ["", eol] {
+                    let original = format!("{bom}第一行{eol}abc{eol}末尾{end}");
+                    fs::write(&path, &original).unwrap();
+                    let doc = load(&path).unwrap();
+                    assert_eq!(doc.path.as_deref(), Some(path.as_path()));
+                    let edited = doc.text.replace("abc", "修改");
+                    doc.format.write(&path, &edited).unwrap();
+                    assert_eq!(
+                        fs::read(&path).unwrap(),
+                        original.replace("abc", "修改").as_bytes()
+                    );
+                    assert_eq!(load(&path).unwrap().text, edited);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn preserves_empty_files_and_single_line_bom_on_save_as() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("source");
+        let copy = dir.path().join("copy");
+        for sample in ["", "\u{feff}", "周五", "\u{feff}\u{feff}周五"] {
+            fs::write(&path, sample).unwrap();
+            let doc = load(&path).unwrap();
+            doc.format.write(&copy, &doc.text).unwrap();
+            assert_eq!(fs::read(&copy).unwrap(), sample.as_bytes());
+            assert_eq!(fs::read(&path).unwrap(), sample.as_bytes());
+        }
+    }
+
+    #[test]
+    fn new_documents_use_platform_line_endings_without_bom() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("新 文档.txt");
+        Document::default().format.write(&path, "甲\n乙\n").unwrap();
+        let expected = if cfg!(windows) {
+            "甲\r\n乙\r\n"
+        } else {
+            "甲\n乙\n"
+        };
+        assert_eq!(fs::read(&path).unwrap(), expected.as_bytes());
+    }
+
+    #[test]
+    fn mixed_line_endings_cannot_be_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mixed");
+        fs::write(&path, b"a\nabc\r\n").unwrap();
+        let doc = load(&path).unwrap();
+        assert!(doc.format.write(&path, "new").is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"a\nabc\r\n");
+    }
+
+    #[test]
+    fn interrupted_write_does_not_touch_original_or_leave_temporary_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("target");
+        fs::write(&path, "原文").unwrap();
+        let result = replace_file(&path, |file| {
+            file.write_all(b"partial")?;
+            Err(io::Error::other("simulated write failure"))
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "原文");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn read_only_target_is_not_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("只读.txt");
+        fs::write(&path, "原文").unwrap();
+        let permissions = path.metadata().unwrap().permissions();
+        let mut locked = permissions.clone();
+        locked.set_readonly(true);
+        fs::set_permissions(&path, locked).unwrap();
+        let result = Document::default().format.write(&path, "修改");
+        fs::set_permissions(&path, permissions).unwrap();
+        assert!(result.is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "原文");
     }
 }

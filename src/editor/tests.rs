@@ -45,7 +45,7 @@ fn accepts_first_input_and_newlines_without_clicking(cx: &mut TestAppContext) {
 fn edits_and_undoes_without_losing_initial_text(cx: &mut TestAppContext) {
     let doc = Document {
         text: "第一行\nsecond".into(),
-        read_only: false,
+        ..Document::default()
     };
     with_editor(cx, doc, |window, cx, text| {
         window.press("ctrl-a", cx);
@@ -70,7 +70,11 @@ fn edits_and_undoes_without_losing_initial_text(cx: &mut TestAppContext) {
 fn read_only_text_cannot_be_overwritten(cx: &mut TestAppContext) {
     let doc = Document {
         text: "保留".into(),
-        read_only: true,
+        format: crate::document::Format {
+            bom: false,
+            endings: crate::document::Endings::Mixed,
+        },
+        ..Document::default()
     };
     with_editor(cx, doc, |window, cx, text| {
         window.press(

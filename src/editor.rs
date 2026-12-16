@@ -67,7 +67,7 @@ pub struct Editor {
 
 impl Editor {
     pub fn new(name: String, doc: Document, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        window.set_window_title(&window_title(&name, doc.read_only));
+        window.set_window_title(&window_title(&name, doc.format.read_only()));
         let text = cx.new(|cx| {
             let state = TextareaState::new(window, cx).default_value(doc.text);
             state.focus(window, cx);
@@ -76,7 +76,7 @@ impl Editor {
         Self {
             name: name.into(),
             text,
-            read_only: doc.read_only,
+            read_only: doc.format.read_only(),
         }
     }
 }

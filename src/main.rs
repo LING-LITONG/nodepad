@@ -102,7 +102,7 @@ mod tests {
         let (name, document) = open(None).unwrap();
         assert_eq!(name, "未命名");
         assert_eq!(document.text, "");
-        assert!(!document.read_only);
+        assert!(!document.format.read_only());
     }
 
     #[test]
