@@ -1,21 +1,25 @@
-use crate::document::Document;
+use crate::document::{Document, Endings};
 use gpui_kit::{
-    Context, Entity, SharedString, Window,
+    App, Context, Entity, KeyBinding, PromptButton, PromptLevel, SharedString, Window,
     assets::IconName,
     component::{
-        ActiveTheme, Icon, TitleBar,
-        input::{Textarea, TextareaState},
+        ActiveTheme, Icon, Sizable, TitleBar,
+        button::{Button, ButtonVariants},
+        input::{InputEvent, Textarea, TextareaState},
     },
     div,
     prelude::*,
     px, relative,
 };
+use std::path::Path;
 
-const TRIAL: &str = "仅试用，修改不会保存";
-const READ_ONLY: &str = "混合换行，只读";
+gpui_kit::actions!(nodepad, [Save, SaveAs]);
 
-fn window_title(name: &str, read_only: bool) -> String {
-    format!("{name} — {}", if read_only { READ_ONLY } else { TRIAL })
+pub fn init(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("ctrl-s", Save, None),
+        KeyBinding::new("ctrl-shift-s", SaveAs, None),
+    ]);
 }
 
 pub enum Page {
@@ -25,12 +29,12 @@ pub enum Page {
 
 impl Page {
     pub fn new(
-        initial: Result<(String, Document), String>,
+        initial: Result<Document, String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         match initial {
-            Ok((name, doc)) => Self::Text(cx.new(|cx| Editor::new(name, doc, window, cx))),
+            Ok(doc) => Self::Text(cx.new(|cx| Editor::new(doc, window, cx))),
             Err(message) => {
                 window.set_window_title("无法打开文件 — Nodepad");
                 Self::Error(message.into())
@@ -60,36 +64,161 @@ impl Render for Page {
 }
 
 pub struct Editor {
-    name: SharedString,
+    document: Document,
     text: Entity<TextareaState>,
-    read_only: bool,
+    dirty: bool,
+    busy: bool,
 }
 
 impl Editor {
-    pub fn new(name: String, doc: Document, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        window.set_window_title(&window_title(&name, doc.format.read_only()));
+    fn new(document: Document, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let text = cx.new(|cx| {
-            let state = TextareaState::new(window, cx).default_value(doc.text);
+            let state = TextareaState::new(window, cx).default_value(document.text.clone());
             state.focus(window, cx);
             state
         });
-        Self {
-            name: name.into(),
+        cx.subscribe_in(&text, window, |this, _, event: &InputEvent, window, cx| {
+            if matches!(event, InputEvent::Change) && this.is_dirty(cx) != this.dirty {
+                this.refresh(window, cx);
+            }
+        })
+        .detach();
+
+        let mut editor = Self {
+            document,
             text,
-            read_only: doc.format.read_only(),
+            dirty: false,
+            busy: false,
+        };
+        editor.refresh(window, cx);
+        editor
+    }
+
+    fn name(&self) -> Option<&str> {
+        self.document.path.as_deref()?.file_name()?.to_str()
+    }
+
+    fn label(&self) -> String {
+        let name = self.name().unwrap_or("未命名");
+        if self.document.format.read_only() {
+            format!("{name}（只读）")
+        } else if self.dirty {
+            format!("{name} *")
+        } else {
+            name.to_owned()
         }
+    }
+
+    fn is_dirty(&self, cx: &App) -> bool {
+        self.text.read(cx).text() != self.document.text.as_str()
+    }
+
+    fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.dirty = self.is_dirty(cx);
+        window.set_window_title(&format!("{} — Nodepad", self.label()));
+        cx.notify();
+    }
+
+    fn save(&mut self, save_as: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || self.document.format.read_only() {
+            return;
+        }
+        let path = self.document.path.clone();
+        let chooser = if save_as || path.is_none() {
+            let directory = path
+                .as_deref()
+                .and_then(Path::parent)
+                .unwrap_or_else(|| Path::new(""));
+            Some(cx.prompt_for_new_path(directory, Some(self.name().unwrap_or("未命名.txt"))))
+        } else {
+            if !self.is_dirty(cx) {
+                return;
+            }
+            None
+        };
+        self.busy = true;
+        cx.notify();
+        // Rope snapshots share storage. Edits made during I/O remain in the live buffer.
+        let snapshot = self.text.read(cx).text().clone();
+        let format = self.document.format;
+        cx.spawn_in(window, async move |this, cx| {
+            let result: Result<Option<Document>, String> = async {
+                let destination = match chooser {
+                    Some(choice) => choice
+                        .await
+                        .map_err(|_| "无法打开保存对话框。".to_owned())?
+                        .map_err(|err| err.to_string())?,
+                    None => path,
+                };
+                let Some(path) = destination else {
+                    return Ok(None);
+                };
+                cx.background_spawn(async move {
+                    let text = snapshot.to_string();
+                    format
+                        .write(&path, &text)
+                        .map_err(|err| format!("{}\n{err}", path.display()))?;
+                    Ok(Some(Document {
+                        path: Some(path),
+                        text,
+                        format,
+                    }))
+                })
+                .await
+            }
+            .await;
+            let _ = this.update_in(cx, |editor, window, cx| {
+                editor.busy = false;
+                match result {
+                    Ok(Some(saved)) => editor.document = saved,
+                    Ok(None) => (),
+                    Err(reason) => editor.show_error(&reason, window, cx),
+                }
+                editor.refresh(window, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn show_error(&mut self, reason: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.busy = true;
+        let alert = window.prompt(
+            PromptLevel::Critical,
+            "保存失败，请重试或另存为。",
+            Some(reason),
+            &[PromptButton::ok("确定")],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let _ = alert.await;
+            let _ = this.update_in(cx, |editor, window, cx| {
+                editor.busy = false;
+                editor.text.update(cx, |text, cx| text.focus(window, cx));
+                cx.notify();
+            });
+        })
+        .detach();
     }
 }
 
 impl Render for Editor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
+        let format = self.document.format;
+        let encoding = if format.bom { "UTF-8 BOM" } else { "UTF-8" };
+        let endings = match format.endings {
+            Endings::Lf => "LF",
+            Endings::CrLf => "CRLF",
+            Endings::Mixed => "混合换行",
+        };
         div()
             .size_full()
             .flex()
             .flex_col()
             .bg(theme.background)
             .text_color(theme.foreground)
+            .on_action(cx.listener(|editor, _: &Save, window, cx| editor.save(false, window, cx)))
+            .on_action(cx.listener(|editor, _: &SaveAs, window, cx| editor.save(true, window, cx)))
             .child(
                 TitleBar::new().child(
                     div()
@@ -98,7 +227,7 @@ impl Render for Editor {
                         .gap_2()
                         .min_w_0()
                         .child(Icon::new(IconName::FileText).text_color(theme.primary))
-                        .child(div().truncate().text_sm().child(self.name.clone())),
+                        .child(div().truncate().text_sm().child(self.label())),
                 ),
             )
             .child(
@@ -109,7 +238,7 @@ impl Render for Editor {
                         .h(relative(1.))
                         .appearance(false)
                         .bordered(false)
-                        .readonly(self.read_only)
+                        .readonly(format.read_only())
                         .text_size(px(16.)),
                 ),
             )
@@ -118,8 +247,9 @@ impl Render for Editor {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .px_4()
-                    .py_2()
+                    .px_3()
+                    .h(px(36.))
+                    .flex_shrink_0()
                     .border_t_1()
                     .border_color(theme.border)
                     .text_xs()
@@ -128,15 +258,34 @@ impl Render for Editor {
                         div()
                             .flex()
                             .items_center()
-                            .gap_2()
-                            .child(Icon::new(if self.read_only {
-                                IconName::Lock
-                            } else {
-                                IconName::Info
-                            }))
-                            .child(if self.read_only { READ_ONLY } else { TRIAL }),
+                            .gap_1()
+                            .when(format.read_only(), |row| {
+                                row.child(Icon::new(IconName::Lock)).child("只读")
+                            })
+                            .when(!format.read_only(), |row| {
+                                row.child(
+                                    Button::new("save")
+                                        .ghost()
+                                        .small()
+                                        .label("保存")
+                                        .tooltip("保存  Ctrl+S")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.save(false, window, cx)
+                                        })),
+                                )
+                                .child(
+                                    Button::new("save-as")
+                                        .ghost()
+                                        .small()
+                                        .label("另存为")
+                                        .tooltip("另存为  Ctrl+Shift+S")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.save(true, window, cx)
+                                        })),
+                                )
+                            }),
                     )
-                    .child("UTF-8"),
+                    .child(format!("{encoding}  ·  {endings}")),
             )
     }
 }

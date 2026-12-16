@@ -17,6 +17,7 @@ fn main() {
     let initial = open(path.as_deref());
     gpui_kit::application().with_assets(Assets).run(move |cx| {
         gpui_kit::init(cx);
+        editor::init(cx);
         gpui_kit::component::set_locale("zh-CN");
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
@@ -72,11 +73,11 @@ fn report_window_error(message: &str) {
     }
 }
 
-fn open(path: Option<&Path>) -> Result<(String, Document), String> {
+fn open(path: Option<&Path>) -> Result<Document, String> {
     let Some(path) = path else {
-        return Ok(("未命名".into(), Document::default()));
+        return Ok(Document::default());
     };
-    let document = document::load(path).map_err(|err| {
+    document::load(path).map_err(|err| {
         let reason = match err.kind() {
             std::io::ErrorKind::InvalidData => {
                 "暂不支持该文件的编码，请使用 UTF-8 文本。".to_owned()
@@ -85,12 +86,7 @@ fn open(path: Option<&Path>) -> Result<(String, Document), String> {
             _ => err.to_string(),
         };
         format!("{}\n{reason}", path.display())
-    })?;
-    let name = path
-        .file_name()
-        .unwrap_or(path.as_os_str())
-        .to_string_lossy();
-    Ok((name.into_owned(), document))
+    })
 }
 
 #[cfg(test)]
@@ -99,8 +95,8 @@ mod tests {
 
     #[test]
     fn starts_untitled_without_a_path() {
-        let (name, document) = open(None).unwrap();
-        assert_eq!(name, "未命名");
+        let document = open(None).unwrap();
+        assert!(document.path.is_none());
         assert_eq!(document.text, "");
         assert!(!document.format.read_only());
     }
@@ -118,8 +114,8 @@ mod tests {
         assert!(invalid.contains("周五 待办.txt"));
 
         std::fs::write(&path, "给花浇水").unwrap();
-        let (name, document) = open(Some(&path)).unwrap();
-        assert_eq!(name, "周五 待办.txt");
+        let document = open(Some(&path)).unwrap();
+        assert_eq!(document.path.as_ref(), Some(&path));
         assert_eq!(document.text, "给花浇水");
     }
 }
