@@ -72,7 +72,7 @@ cargo build --release --locked --target x86_64-pc-windows-msvc
 llvm-readobj --file-headers --coff-imports target/x86_64-pc-windows-msvc/release/nodepad.exe
 ```
 
-发布前检查 PE 头为 AMD64 和 Windows GUI、导入表无动态 VC++ 运行库、全部 16 份着色器字节码已嵌入。0.3.0 的 Windows ZIP 包含 `nodepad.exe`、`main.cpp`、`hello.py`、`settings.json`、`周五 待办.txt` 和 `使用说明.txt`。Linux 压缩包使用 Linux 可执行文件和相同示例，保留执行权限。解压后比对程序字节并运行窗口检查。
+发布前检查 PE 头为 AMD64 和 Windows GUI、导入表无动态 VC++ 运行库、全部 16 份着色器字节码已嵌入。0.3.0 的 Windows ZIP 包含 `nodepad.exe`、`main.cpp`、`hello.py`、`settings.json`、`周五 待办.txt` 和 `使用说明.txt`。Linux 压缩包使用 Linux 可执行文件和相同示例，保留执行权限。0.3.1 两个包增加 `alignment.txt` 与可选的 `nodepad-font.txt`，不打包系统字体。解压后比对程序字节并运行窗口检查。
 
 Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 12.0-rc2，单独配置 DirectWrite、TextShaping 和文泉驿正黑字体，用 `GPUI_DISABLE_DIRECT_COMPOSITION=1` 切换显示方式，并用测试替身模拟 Wine 未实现的 Direct Manipulation 触控初始化。这些设置和组件只用于测试环境。交付的程序未修改 GPUI，压缩包不含兼容层。保留默认显示方式可在该环境复现 DirectX 初始化失败，检查系统错误对话框。
 
@@ -81,6 +81,12 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 - 运行 `cargo test --locked language` 检查扩展名、回退和 21 种语法的示例。每个语法样本都要求产生至少一个带颜色的片段。分别在窗口中检查 Markdown 代码块、HTML/XML 属性和 JSON 键值的配色。
 - 运行 `cargo test --locked editor` 检查缩进、撤销、行号、选区、跳转、语言切换和另存失败。运行 `cargo test --locked window_icons` 核对嵌入图标。
 - 用[阶段 03 清单](plans/2026-12-16-单文件代码编辑.md#开发顺序与验收)复测发布包。输入两行相同数量的 `i` 和 `W`，末尾各加一条竖线检查等宽对齐，再打开中文注释样本确认字形。包含 BOM、CRLF 和制表符的源码只改一行，重开后与只改目标字节的预期文件比较。
+
+### 中英文对齐检查
+
+用 `cargo test --locked code_font` 检查字宽判定、字体优先级和回退。分别打开随包的 `alignment.txt` 和中英文混排的代码注释，用 100%、125%、150% 缩放检查末尾竖线横坐标。向“中文”后插入一个字母，保存、撤销、再保存，确认文件字节恢复。
+
+[Notepad++ 的默认样式](https://github.com/notepad-plus-plus/npp-usermanual/blob/master/content/docs/preferences.md#style-configurator)为不同语言提供基础字体，[Sublime Text 的字体设置](https://www.sublimetext.com/docs/font.html)允许指定编辑字体。[VS Code 的字体测量实现](https://github.com/microsoft/vscode/blob/main/src/vs/editor/browser/config/fontMeasurements.ts)分别测量半角、全角、空格和数字。Nodepad 在创建编辑区时用 GPUI 的 `layout_width` 检查常用中英文字符。所有语言共用选中的正文字体，主题和菜单字体独立。使用字体本身的排版结果，保留编辑组件的光标定位和选区逻辑。
 
 ## 保存测试与本地归档
 
@@ -93,6 +99,7 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 ## 代码入口
 
 - `src/main.rs` 读取启动参数、创建窗口并跟随系统外观。Windows 窗口创建返回错误时，通过 `MessageBoxW` 显示错误链。
+- `src/code_font.rs` 读取可执行文件旁的字体偏好、测量字宽和选择正文字体。
 - `src/document.rs` 读取 UTF-8 文件，记录格式，拒绝混合换行写入，提供临时文件替换逻辑。
 - `src/editor.rs` 处理标题、输入状态、保存快照、选择路径、错误提示和关闭保护。
 - `src/editor/indent.rs` 处理回车。JSON 单光标换行按字节扫描光标前的文本，不复制整份文件。双引号字符串中的括号与转义引号不参与层级计算。耗时随光标前的文本量增长，超大 JSON 尚未专项优化。

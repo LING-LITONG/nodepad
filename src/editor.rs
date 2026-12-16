@@ -88,6 +88,7 @@ pub struct Editor {
     document: Document,
     text: Entity<EditorState>,
     language: Language,
+    code_font: SharedString,
     jump: Option<Entity<InputState>>,
     dirty: bool,
     activity: Activity,
@@ -125,6 +126,7 @@ impl Editor {
             document,
             text,
             language,
+            code_font: crate::code_font::select(cx),
             jump: None,
             dirty: false,
             activity: Activity::Idle,
@@ -408,7 +410,8 @@ impl Render for Editor {
                             .appearance(false)
                             .bordered(false)
                             .readonly(format.read_only())
-                            .text_size(px(16.)),
+                            .font_family(self.code_font.clone())
+                            .text_size(crate::code_font::SIZE),
                     ),
             )
             .child(self.status_bar(window, cx))

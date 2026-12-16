@@ -1,15 +1,16 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod code_font;
 mod document;
 mod editor;
 mod language;
 
 use document::Document;
 use gpui_kit::{
-    App, AppContext, AssetSource, Bounds, Window, WindowBounds, WindowOptions,
+    AppContext, AssetSource, Bounds, WindowBounds, WindowOptions,
     assets::{Assets, icon_assets},
     component::{Theme, TitleBar},
-    font, px, size,
+    px, size,
 };
 use std::path::{Path, PathBuf};
 
@@ -55,8 +56,12 @@ fn main() {
                 ..TitleBar::window_options()
             };
             let opening = gpui_kit::open_window(options, cx, move |window, cx| {
-                sync_appearance(window, cx);
-                window.observe_window_appearance(sync_appearance).detach();
+                Theme::sync_system_appearance(Some(window), cx);
+                window
+                    .observe_window_appearance(|window, cx| {
+                        Theme::sync_system_appearance(Some(window), cx);
+                    })
+                    .detach();
                 cx.new(|cx| editor::Page::new(initial, window, cx))
             });
             cx.spawn(async move |cx| match opening.await {
@@ -68,27 +73,6 @@ fn main() {
             })
             .detach();
         });
-}
-
-fn sync_appearance(window: &mut Window, cx: &mut App) {
-    Theme::sync_system_appearance(Some(window), cx);
-    // GPUI Kit falls back to the proportional UI font when none of its
-    // platform-specific code fonts are installed (e.g. a minimal Wine setup).
-    if Theme::global(cx).mono_font_family.as_ref() == ".SystemUIFont" {
-        let fonts = cx.text_system();
-        let missing = fonts.resolve_font(&font("nodepad-missing-font"));
-        if let Some(family) = [
-            "WenQuanYi Zen Hei Mono",
-            "DejaVu Sans Mono",
-            "Liberation Mono",
-            "Noto Sans Mono",
-        ]
-        .into_iter()
-        .find(|name| fonts.resolve_font(&font(*name)) != missing)
-        {
-            Theme::update(cx, |theme| theme.mono_font_family = family.into());
-        }
-    }
 }
 
 fn report_window_error(message: &str) {
