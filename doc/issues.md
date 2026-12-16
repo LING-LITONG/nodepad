@@ -39,3 +39,9 @@ Windows 发布版隐藏控制台。最初在 Wine 中让 DirectX 创建窗口失
 Wine 初次启动缺少 ICU。补充组件后，字体匹配、图形合成和触控初始化仍会失败。试用 DWriteCore 时可看到光标，正文未绘制。预期检查交付程序能读入并显示中英文示例。
 
 单独配置 [Wine 12 测试环境](development.md#交叉构建与试用包验证)后，提交 `a69ea26` 对应的原始发布程序可[显示中英文正文](images/2026-12-16-windows-wine.png)。模拟的触控初始化和关闭 DirectComposition 的路径无法覆盖 Windows 默认图形及输入环境。
+
+## 2026-12-16 · Linux 默认关闭提示未响应 Esc
+
+**待确认** · 0.2.0，后续 Linux 适配
+
+在 Linux Xvfb 下编辑文件并请求关闭，按 Esc 后提示仍在，无法直接继续保存。期望键盘取消时回到正文。GPUI 的 Linux 默认提示通过鼠标选择，点击“取消”后继续编辑、保存和关闭已验证。Windows 程序在 Wine 下按 Esc 可取消关闭。Windows 实机待测。

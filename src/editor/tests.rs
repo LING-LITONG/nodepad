@@ -201,3 +201,103 @@ fn read_only_text_cannot_be_overwritten(cx: &mut TestAppContext) {
         assert_eq!(text.read(cx).value().as_ref(), "保留");
     });
 }
+
+impl Harness {
+    fn request_close(&self, cx: &mut TestAppContext) {
+        self.update(cx, |window, cx| {
+            if self
+                .editor
+                .update(cx, |editor, cx| editor.should_close(window, cx))
+            {
+                window.remove_window();
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn closes_clean_document_without_prompt(cx: &mut TestAppContext) {
+    let h = Harness::new(cx, Document::default());
+    h.request_close(cx);
+    assert!(!cx.has_pending_prompt());
+    assert!(cx.windows().is_empty());
+}
+
+#[gpui_kit::test]
+fn cancel_then_discard_leaves_original_untouched(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("记事.txt");
+    fs::write(&path, "未改").unwrap();
+    let h = Harness::new(cx, crate::document::load(&path).unwrap());
+    h.press(cx, "a");
+    h.request_close(cx);
+    h.request_close(cx);
+    assert!(cx.pending_prompt().unwrap().0.contains("记事.txt"));
+    cx.simulate_prompt_answer("取消");
+    cx.run_until_parked();
+    assert!(!cx.has_pending_prompt());
+    assert_eq!(cx.windows().len(), 1);
+    assert_eq!(h.value(cx), "a未改");
+    h.request_close(cx);
+    cx.simulate_prompt_answer("放弃");
+    cx.run_until_parked();
+    assert!(cx.windows().is_empty());
+    assert_eq!(fs::read_to_string(path).unwrap(), "未改");
+}
+
+#[gpui_kit::test]
+fn close_after_save_only_when_new_file_is_written(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("新建.txt");
+    let h = Harness::new(cx, Document::default());
+    h.press(cx, "a");
+    for choice in [
+        None,
+        Some(dir.path().join("missing/new")),
+        Some(path.clone()),
+    ] {
+        h.request_close(cx);
+        cx.simulate_prompt_answer("保存");
+        cx.run_until_parked();
+        assert_eq!(cx.windows().len(), 1);
+        assert!(cx.did_prompt_for_new_path());
+        cx.simulate_new_path_selection(|_| choice.clone());
+        cx.run_until_parked();
+        if choice.as_ref() != Some(&path) {
+            if choice.is_some() {
+                cx.simulate_prompt_answer("确定");
+                cx.run_until_parked();
+            }
+            assert_eq!(cx.windows().len(), 1);
+            assert_eq!(h.value(cx), "a");
+            assert_eq!(h.title(cx), "未命名 *");
+        }
+    }
+    assert_eq!(fs::read(path).unwrap(), b"a");
+    assert!(cx.windows().is_empty());
+}
+
+#[gpui_kit::test]
+fn close_does_not_lose_later_edits_during_save(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("快照.txt");
+    let h = Harness::new(cx, Document::default());
+    h.press(cx, "a");
+    h.request_close(cx);
+    cx.simulate_prompt_answer("保存");
+    cx.run_until_parked();
+    h.press(cx, "b");
+    h.request_close(cx);
+    assert!(!cx.has_pending_prompt());
+    cx.simulate_new_path_selection(|_| Some(path.clone()));
+    cx.run_until_parked();
+    assert_eq!(fs::read(&path).unwrap(), b"a");
+    assert_eq!(h.title(cx), "快照.txt *");
+    assert_eq!(h.value(cx), "ab");
+    assert_eq!(cx.windows().len(), 1);
+    h.request_close(cx);
+    cx.simulate_prompt_answer("保存");
+    cx.run_until_parked();
+    assert_eq!(fs::read(&path).unwrap(), b"ab");
+    assert!(cx.windows().is_empty());
+}

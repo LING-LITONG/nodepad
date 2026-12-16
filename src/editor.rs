@@ -63,6 +63,13 @@ impl Render for Page {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum SaveMode {
+    Current,
+    As,
+    BeforeClose,
+}
+
 pub struct Editor {
     document: Document,
     text: Entity<TextareaState>,
@@ -83,6 +90,13 @@ impl Editor {
             }
         })
         .detach();
+
+        let handle = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            handle
+                .update(cx, |editor, cx| editor.should_close(window, cx))
+                .unwrap_or(true)
+        });
 
         let mut editor = Self {
             document,
@@ -119,12 +133,49 @@ impl Editor {
         cx.notify();
     }
 
-    fn save(&mut self, save_as: bool, window: &mut Window, cx: &mut Context<Self>) {
+    // System close (including Alt+F4) and the Linux title-bar button share this guard.
+    fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.busy {
+            return false;
+        }
+        if !self.is_dirty(cx) {
+            return true;
+        }
+
+        self.busy = true;
+        let name = self.name().unwrap_or("未命名");
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &format!("要保存对“{name}”的修改吗？"),
+            Some("选择放弃将丢失未保存的修改。"),
+            &[
+                PromptButton::ok("保存"),
+                PromptButton::new("放弃"),
+                PromptButton::cancel("取消"),
+            ],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let choice = answer.await;
+            let _ = this.update_in(cx, |editor, window, cx| {
+                editor.busy = false;
+                match choice {
+                    Ok(0) => editor.save(SaveMode::BeforeClose, window, cx),
+                    Ok(1) => window.remove_window(),
+                    _ => editor.text.update(cx, |text, cx| text.focus(window, cx)),
+                }
+            });
+        })
+        .detach();
+        false
+    }
+
+    fn save(&mut self, mode: SaveMode, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy || self.document.format.read_only() {
             return;
         }
         let path = self.document.path.clone();
-        let chooser = if save_as || path.is_none() {
+        let chooser = if mode == SaveMode::As || path.is_none() {
             let directory = path
                 .as_deref()
                 .and_then(Path::parent)
@@ -132,6 +183,9 @@ impl Editor {
             Some(cx.prompt_for_new_path(directory, Some(self.name().unwrap_or("未命名.txt"))))
         } else {
             if !self.is_dirty(cx) {
+                if mode == SaveMode::BeforeClose {
+                    window.remove_window();
+                }
                 return;
             }
             None
@@ -170,7 +224,13 @@ impl Editor {
             let _ = this.update_in(cx, |editor, window, cx| {
                 editor.busy = false;
                 match result {
-                    Ok(Some(saved)) => editor.document = saved,
+                    Ok(Some(saved)) => {
+                        editor.document = saved;
+                        if mode == SaveMode::BeforeClose && !editor.is_dirty(cx) {
+                            window.remove_window();
+                            return;
+                        }
+                    }
                     Ok(None) => (),
                     Err(reason) => editor.show_error(&reason, window, cx),
                 }
@@ -217,18 +277,28 @@ impl Render for Editor {
             .flex_col()
             .bg(theme.background)
             .text_color(theme.foreground)
-            .on_action(cx.listener(|editor, _: &Save, window, cx| editor.save(false, window, cx)))
-            .on_action(cx.listener(|editor, _: &SaveAs, window, cx| editor.save(true, window, cx)))
+            .on_action(cx.listener(|editor, _: &Save, window, cx| {
+                editor.save(SaveMode::Current, window, cx)
+            }))
+            .on_action(
+                cx.listener(|editor, _: &SaveAs, window, cx| editor.save(SaveMode::As, window, cx)),
+            )
             .child(
-                TitleBar::new().child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .min_w_0()
-                        .child(Icon::new(IconName::FileText).text_color(theme.primary))
-                        .child(div().truncate().text_sm().child(self.label())),
-                ),
+                TitleBar::new()
+                    .on_close_window(cx.listener(|this, _, window, cx| {
+                        if this.should_close(window, cx) {
+                            window.remove_window();
+                        }
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .min_w_0()
+                            .child(Icon::new(IconName::FileText).text_color(theme.primary))
+                            .child(div().truncate().text_sm().child(self.label())),
+                    ),
             )
             .child(
                 div().flex_1().min_h_0().px_5().py_4().child(
@@ -270,7 +340,7 @@ impl Render for Editor {
                                         .label("保存")
                                         .tooltip("保存  Ctrl+S")
                                         .on_click(cx.listener(|this, _, window, cx| {
-                                            this.save(false, window, cx)
+                                            this.save(SaveMode::Current, window, cx)
                                         })),
                                 )
                                 .child(
@@ -280,7 +350,7 @@ impl Render for Editor {
                                         .label("另存为")
                                         .tooltip("另存为  Ctrl+Shift+S")
                                         .on_click(cx.listener(|this, _, window, cx| {
-                                            this.save(true, window, cx)
+                                            this.save(SaveMode::As, window, cx)
                                         })),
                                 )
                             }),
