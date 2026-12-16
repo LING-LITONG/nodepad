@@ -67,9 +67,16 @@ llvm-readobj --file-headers --coff-imports target/x86_64-pc-windows-msvc/release
 
 Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 12.0-rc2，单独配置 DirectWrite、TextShaping 和文泉驿正黑字体，用 `GPUI_DISABLE_DIRECT_COMPOSITION=1` 切换显示方式，并用测试替身模拟 Wine 未实现的 Direct Manipulation 触控初始化。这些设置和组件只用于测试环境。交付的程序未修改 GPUI，压缩包不含兼容层。保留默认显示方式可在该环境复现 DirectX 初始化失败，检查系统错误对话框。
 
+## 保存测试与本地归档
+
+- 用 `cargo test --locked document` 验证格式和写入，用 `cargo test --locked editor` 验证操作、对话框响应和关闭保护。测试从临时目录创建样本，模拟写入中断、文件选择取消及保存期间继续编辑。
+- 保存时创建同目录临时文件，写完后同步并替换目标。覆盖时复制普通文件权限，拒绝只读和非普通文件。文件替换可能改变文件标识、硬链接和平台特有元数据，不检测其他程序的并发写入。
+- Linux 的另存为需要桌面文件选择服务。Xvfb 下的 Linux 检查只验证已有路径的读写和点击取消。Windows 的新建和另存为通过系统文件对话框完成。
+- 本地按版本放到 `releases/<版本号>/`，保存独立的 `nodepad.exe`、试用 ZIP 和 Git 源码归档。当前工作区已用 `.git/info/exclude` 忽略 `/releases/`，其他克隆需自行配置本地排除。打包时核对版本号与 `Cargo.toml` 一致，并对比解压后程序与构建产物。
+
 ## 代码入口
 
 - `src/main.rs` 读取启动参数、创建窗口并跟随系统外观。Windows 窗口创建返回错误时，通过 `MessageBoxW` 显示错误链。
-- `src/document.rs` 读取 UTF-8 文件，判断混合换行，在内存中整理换行符。
-- `src/editor.rs` 负责标题栏、文本区、只读状态和试用提示。
+- `src/document.rs` 读取 UTF-8 文件，记录格式，拒绝混合换行写入，提供临时文件替换逻辑。
+- `src/editor.rs` 处理标题、输入状态、保存快照、选择路径、错误提示和关闭保护。
 - `src/editor/tests.rs` 在 GPUI 测试窗口中验证输入和快捷键。模拟输入无法验证系统输入法的候选框位置。
