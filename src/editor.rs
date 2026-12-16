@@ -8,7 +8,7 @@ use gpui_kit::{
     component::{
         ActiveTheme, Icon, Sizable, TitleBar,
         button::{Button, ButtonVariants},
-        input::{Editor as CodeEditor, EditorState, Enter, InputEvent, Rope, RopeExt},
+        input::{Editor as CodeEditor, EditorState, Enter, InputEvent, InputState, Rope, RopeExt},
     },
     div,
     prelude::*,
@@ -16,11 +16,14 @@ use gpui_kit::{
 };
 use std::path::Path;
 
-gpui_kit::actions!(nodepad, [Save, SaveAs]);
+mod navigation;
+
+gpui_kit::actions!(nodepad, [Save, SaveAs, GoToLine]);
 
 pub fn init(cx: &mut App) {
     language::register_grammars();
     cx.bind_keys([
+        KeyBinding::new("ctrl-g", GoToLine, None),
         KeyBinding::new("ctrl-s", Save, None),
         KeyBinding::new("ctrl-shift-s", SaveAs, None),
     ]);
@@ -84,6 +87,7 @@ pub struct Editor {
     document: Document,
     text: Entity<EditorState>,
     language: Language,
+    jump: Option<Entity<InputState>>,
     dirty: bool,
     activity: Activity,
 }
@@ -120,6 +124,7 @@ impl Editor {
             document,
             text,
             language,
+            jump: None,
             dirty: false,
             activity: Activity::Idle,
         };
@@ -351,21 +356,16 @@ impl Editor {
 }
 
 impl Render for Editor {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let format = self.document.format;
-        let encoding = if format.bom { "UTF-8 BOM" } else { "UTF-8" };
-        let endings = match format.endings {
-            Endings::Lf => "LF",
-            Endings::CrLf => "CRLF",
-            Endings::Mixed => "混合换行",
-        };
         div()
             .size_full()
             .flex()
             .flex_col()
             .bg(theme.background)
             .text_color(theme.foreground)
+            .on_action(cx.listener(|editor, _: &GoToLine, window, cx| editor.open_jump(window, cx)))
             .on_action(cx.listener(|editor, _: &Save, window, cx| {
                 editor.save(SaveMode::Current, window, cx)
             }))
@@ -392,7 +392,14 @@ impl Render for Editor {
                             .gap_2()
                             .pr_2()
                             .min_w_0()
-                            .child(Icon::new(IconName::FileText).text_color(theme.primary))
+                            .child(
+                                Icon::new(if self.language == PLAIN {
+                                    IconName::FileText
+                                } else {
+                                    IconName::FileCode
+                                })
+                                .text_color(theme.primary),
+                            )
                             .child(
                                 div()
                                     .min_w_0()
@@ -405,6 +412,9 @@ impl Render for Editor {
                             }),
                     ),
             )
+            .when(self.jump.is_some(), |column| {
+                column.child(self.jump_bar(cx))
+            })
             .child(
                 div()
                     .flex_1()
@@ -422,57 +432,7 @@ impl Render for Editor {
                             .text_size(px(16.)),
                     ),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .px_3()
-                    .h(px(36.))
-                    .flex_shrink_0()
-                    .border_t_1()
-                    .border_color(theme.border)
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .when(format.read_only(), |row| {
-                                row.child(Icon::new(IconName::Lock)).child("只读")
-                            })
-                            .when(!format.read_only(), |row| {
-                                row.child(
-                                    Button::new("save")
-                                        .ghost()
-                                        .small()
-                                        .label(
-                                            if matches!(self.activity, Activity::Saving { .. }) {
-                                                "保存中…"
-                                            } else {
-                                                "保存"
-                                            },
-                                        )
-                                        .tooltip("保存  Ctrl+S")
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.save(SaveMode::Current, window, cx)
-                                        })),
-                                )
-                                .child(
-                                    Button::new("save-as")
-                                        .ghost()
-                                        .small()
-                                        .label("另存为")
-                                        .tooltip("另存为  Ctrl+Shift+S")
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.save(SaveMode::As, window, cx)
-                                        })),
-                                )
-                            }),
-                    )
-                    .child(format!("{encoding}  ·  {endings}")),
-            )
+            .child(self.status_bar(window, cx))
     }
 }
 
