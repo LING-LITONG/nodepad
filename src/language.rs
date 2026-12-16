@@ -40,6 +40,11 @@ impl Language {
             .unwrap_or(PLAIN)
     }
 
+    pub fn smart_indent(self) -> bool {
+        // Prose and section names can end in brackets without opening a block.
+        !matches!(self.id, "text" | "markdown" | "ini")
+    }
+
     pub fn tab_size(self, hard_tabs: bool) -> TabSize {
         TabSize {
             tab_size: if matches!(self.id, "json" | "yaml") {

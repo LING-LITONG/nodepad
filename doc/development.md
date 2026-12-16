@@ -95,6 +95,7 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 - `src/main.rs` 读取启动参数、创建窗口并跟随系统外观。Windows 窗口创建返回错误时，通过 `MessageBoxW` 显示错误链。
 - `src/document.rs` 读取 UTF-8 文件，记录格式，拒绝混合换行写入，提供临时文件替换逻辑。
 - `src/editor.rs` 处理标题、输入状态、保存快照、选择路径、错误提示和关闭保护。
+- `src/editor/indent.rs` 处理回车。JSON 单光标换行按字节扫描光标前的文本，不复制整份文件。双引号字符串中的括号与转义引号不参与层级计算。耗时随光标前的文本量增长，超大 JSON 尚未专项优化。
 - `src/editor/navigation.rs` 管理底栏、语言菜单和行号跳转。
 - `src/language.rs` 定义后缀、语法标识和缩进宽度。XML、INI、PowerShell 使用各自语法包的高亮查询，其余使用 GPUI Kit 的配置。
 - `src/editor/tests.rs` 在 GPUI 测试窗口中验证输入和快捷键。模拟输入无法验证系统输入法的候选框位置。

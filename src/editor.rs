@@ -16,6 +16,7 @@ use gpui_kit::{
 };
 use std::path::Path;
 
+mod indent;
 mod navigation;
 
 gpui_kit::actions!(nodepad, [Save, SaveAs, GoToLine]);
@@ -100,7 +101,7 @@ impl Editor {
                 .language(language.id)
                 .tab_size(language.tab_size(false))
                 .auto_close(false)
-                .smart_indent(language != PLAIN)
+                .smart_indent(language.smart_indent())
                 .folding(false)
                 .default_value(document.text.clone());
             state.focus(window, cx);
@@ -140,31 +141,9 @@ impl Editor {
         self.text.update(cx, |text, cx| {
             text.set_highlighter(language.id, cx);
             text.set_tab_size(language.tab_size(false), cx);
-            text.set_smart_indent(language != PLAIN, window, cx);
+            text.set_smart_indent(language.smart_indent(), window, cx);
         });
         cx.notify();
-    }
-
-    // Use the current line's indentation convention for the next level.
-    fn before_enter(&mut self, action: &Enter, window: &mut Window, cx: &mut Context<Self>) {
-        if action.secondary || self.document.format.read_only() {
-            return;
-        }
-        if self.language == PLAIN {
-            self.text
-                .update(cx, |text, cx| text.replace("\n", window, cx));
-            cx.stop_propagation();
-            return;
-        }
-        let state = self.text.read(cx);
-        let rope = state.text();
-        let line = rope.slice_line(rope.offset_to_point(state.cursor()).row);
-        let mut indent = line.chars().take_while(|c| *c == ' ' || *c == '\t');
-        let hard_tabs = indent.next() == Some('\t') && indent.all(|c| c == '\t');
-        let size = self.language.tab_size(hard_tabs);
-        if state.indent_tab_size().hard_tabs != size.hard_tabs {
-            self.text.update(cx, |text, cx| text.set_tab_size(size, cx));
-        }
     }
 
     fn name(&self) -> Option<&str> {

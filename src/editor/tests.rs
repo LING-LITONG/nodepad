@@ -535,3 +535,41 @@ fn column_counts_characters_and_switching_keeps_the_selection(cx: &mut TestAppCo
     h.press(cx, "x");
     assert_eq!(h.value(cx), "你好x");
 }
+
+#[gpui_kit::test]
+fn json_newlines_follow_nested_values_and_ignore_escaped_quotes(cx: &mut TestAppContext) {
+    for (before, after, expected) in [
+        (r#"{"a":[1,"#, "2]}", "\n    |2]}"),
+        (r#"{"a":["中文\"{{","#, "2]}", "\n    |2]}"),
+        (r#"{"a":["#, "]}", "\n    |\n  ]}"),
+        (r#"{"a":[1,"#, " 2]}", "\n    |2]}"),
+        (r#"{"a":[1, "#, "2]}", "\n    |2]}"),
+        (r#"{"a":[1,"#, "  2]}", "\n    |2]}"),
+        ("{\n  \"a\": [1,", "2]}", "\n    |2]}"),
+        (r#"{"a":[1,2"#, "]}", "\n  |]}"),
+        (r#"{"a":[1,{"#, "", "\n      |"),
+    ] {
+        let original = format!("{before}{after}");
+        with_editor(cx, source("demo.json", &original), |window, cx, text| {
+            let off = before.len();
+            text.update(cx, |state, cx| state.set_selected_range(off..off, cx));
+            window.press("enter", cx);
+            assert_eq!(
+                text.read(cx).value().as_ref(),
+                format!("{before}{}", expected.replace('|', ""))
+            );
+            assert_eq!(text.read(cx).cursor(), off + expected.find('|').unwrap());
+            window.press("ctrl-z", cx);
+            assert_eq!(text.read(cx).value().as_ref(), original);
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn markdown_prose_keeps_indentation_after_punctuation(cx: &mut TestAppContext) {
+    with_editor(cx, source("note.md", "  说明 ("), |window, cx, text| {
+        window.press("end", cx);
+        window.press("enter", cx);
+        assert_eq!(text.read(cx).value().as_ref(), "  说明 (\n  ");
+    });
+}
