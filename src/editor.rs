@@ -324,10 +324,17 @@ impl Render for Editor {
                         }
                     }))
                     .child(
+                        // Keep the filename out of the bar's intrinsic width so
+                        // a long name cannot push the window controls off screen.
                         div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full()
                             .flex()
                             .items_center()
                             .gap_2()
+                            .pr_2()
                             .min_w_0()
                             .child(Icon::new(IconName::FileText).text_color(theme.primary))
                             .child(

@@ -321,3 +321,19 @@ fn keeps_the_latest_save_request_without_saving_later_keystrokes(cx: &mut TestAp
     assert_eq!(fs::read(&path).unwrap(), b"abc");
     assert_eq!(h.title(cx), "快速保存.txt");
 }
+
+#[cfg(any(target_os = "linux", windows))]
+#[gpui_kit::test]
+fn long_names_leave_room_for_window_controls(cx: &mut TestAppContext) {
+    let doc = Document {
+        path: Some(format!("{}.txt", "超长文件名".repeat(40)).into()),
+        ..Document::default()
+    };
+    let h = Harness::new(cx, doc);
+    h.press(cx, "x");
+    h.update(cx, |window, cx| {
+        window.render_frame(cx);
+        let bounds = window.find("window-controls").bounds();
+        assert!(bounds.right() <= window.viewport_size().width);
+    });
+}
