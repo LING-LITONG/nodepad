@@ -301,3 +301,23 @@ fn close_does_not_lose_later_edits_during_save(cx: &mut TestAppContext) {
     assert_eq!(fs::read(&path).unwrap(), b"ab");
     assert!(cx.windows().is_empty());
 }
+
+#[gpui_kit::test]
+fn keeps_the_latest_save_request_without_saving_later_keystrokes(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("快速保存.txt");
+    fs::write(&path, "").unwrap();
+    let h = Harness::new(cx, crate::document::load(&path).unwrap());
+    // Dispatch a second save before the first background task can finish.
+    h.update(cx, |window, cx| {
+        for key in ["a", "ctrl-s", "b", "ctrl-s", "c"] {
+            window.press(key, cx);
+        }
+    });
+    assert_eq!(fs::read(&path).unwrap(), b"ab");
+    assert_eq!(h.value(cx), "abc");
+    assert_eq!(h.title(cx), "快速保存.txt *");
+    h.press(cx, "ctrl-s");
+    assert_eq!(fs::read(&path).unwrap(), b"abc");
+    assert_eq!(h.title(cx), "快速保存.txt");
+}

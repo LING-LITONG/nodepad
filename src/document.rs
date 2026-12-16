@@ -38,7 +38,11 @@ pub fn load(path: &Path) -> io::Result<Document> {
         let mixed = text
             .split_inclusive('\n')
             .any(|line| line.ends_with('\n') && !line.ends_with("\r\n"));
-        text = text.replace("\r\n", "\n");
+        // Preserve a literal CR just before CRLF. Removing the separator's CR
+        // here would make the literal indistinguishable from pasted CRLF on save.
+        if !text.contains("\r\r\n") {
+            text = text.replace("\r\n", "\n");
+        }
         if mixed { Endings::Mixed } else { Endings::CrLf }
     } else if text.contains('\n') {
         Endings::Lf
@@ -65,6 +69,14 @@ impl Format {
             if self.bom {
                 file.write_all("\u{feff}".as_bytes())?;
             }
+            // Clipboard text may include CRLF even when the editor uses LF.
+            let normalized;
+            let text = if text.contains("\r\n") {
+                normalized = text.replace("\r\n", "\n");
+                normalized.as_str()
+            } else {
+                text
+            };
             if self.endings == Endings::CrLf {
                 file.write_all(text.replace('\n', "\r\n").as_bytes())
             } else {
@@ -217,6 +229,33 @@ mod tests {
         assert!(result.is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "原文");
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn normalizes_pasted_crlf_without_doubling_carriage_returns() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("paste.txt");
+        for eol in ["\n", "\r\n"] {
+            fs::write(&path, format!("first{eol}second")).unwrap();
+            let format = load(&path).unwrap().format;
+            format.write(&path, "first\na\r\nb\r\nsecond").unwrap();
+            assert_eq!(
+                fs::read_to_string(&path).unwrap(),
+                ["first", "a", "b", "second"].join(eol)
+            );
+        }
+    }
+
+    #[test]
+    fn preserves_literal_carriage_return_before_a_crlf_separator() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("literal-cr.txt");
+        fs::write(&path, b"one\r\r\ntwo\r\n").unwrap();
+        let doc = load(&path).unwrap();
+        doc.format
+            .write(&path, &doc.text.replace("two", "changed"))
+            .unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"one\r\r\nchanged\r\n");
     }
 
     #[test]

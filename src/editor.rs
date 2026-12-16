@@ -5,7 +5,7 @@ use gpui_kit::{
     component::{
         ActiveTheme, Icon, Sizable, TitleBar,
         button::{Button, ButtonVariants},
-        input::{InputEvent, Textarea, TextareaState},
+        input::{InputEvent, Rope, Textarea, TextareaState},
     },
     div,
     prelude::*,
@@ -70,11 +70,17 @@ enum SaveMode {
     BeforeClose,
 }
 
+enum Activity {
+    Idle,
+    Prompt,
+    Saving { next: Option<Rope> },
+}
+
 pub struct Editor {
     document: Document,
     text: Entity<TextareaState>,
     dirty: bool,
-    busy: bool,
+    activity: Activity,
 }
 
 impl Editor {
@@ -102,7 +108,7 @@ impl Editor {
             document,
             text,
             dirty: false,
-            busy: false,
+            activity: Activity::Idle,
         };
         editor.refresh(window, cx);
         editor
@@ -135,14 +141,14 @@ impl Editor {
 
     // System close (including Alt+F4) and the Linux title-bar button share this guard.
     fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.busy {
+        if !matches!(self.activity, Activity::Idle) {
             return false;
         }
         if !self.is_dirty(cx) {
             return true;
         }
 
-        self.busy = true;
+        self.activity = Activity::Prompt;
         let name = self.name().unwrap_or("未命名");
         let answer = window.prompt(
             PromptLevel::Warning,
@@ -158,7 +164,7 @@ impl Editor {
         cx.spawn_in(window, async move |this, cx| {
             let choice = answer.await;
             let _ = this.update_in(cx, |editor, window, cx| {
-                editor.busy = false;
+                editor.activity = Activity::Idle;
                 match choice {
                     Ok(0) => editor.save(SaveMode::BeforeClose, window, cx),
                     Ok(1) => window.remove_window(),
@@ -171,9 +177,25 @@ impl Editor {
     }
 
     fn save(&mut self, mode: SaveMode, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy || self.document.format.read_only() {
+        if self.document.format.read_only() {
             return;
         }
+        // Share the buffer at the moment of the request, excluding later edits.
+        let snapshot = self.text.read(cx).text().clone();
+        match &mut self.activity {
+            Activity::Saving { next } if mode == SaveMode::Current => *next = Some(snapshot),
+            Activity::Idle => self.save_snapshot(snapshot, mode, window, cx),
+            _ => {}
+        }
+    }
+
+    fn save_snapshot(
+        &mut self,
+        snapshot: Rope,
+        mode: SaveMode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let path = self.document.path.clone();
         let chooser = if mode == SaveMode::As || path.is_none() {
             let directory = path
@@ -182,18 +204,16 @@ impl Editor {
                 .unwrap_or_else(|| Path::new(""));
             Some(cx.prompt_for_new_path(directory, Some(self.name().unwrap_or("未命名.txt"))))
         } else {
-            if !self.is_dirty(cx) {
-                if mode == SaveMode::BeforeClose {
+            if snapshot == self.document.text {
+                if mode == SaveMode::BeforeClose && !self.is_dirty(cx) {
                     window.remove_window();
                 }
                 return;
             }
             None
         };
-        self.busy = true;
+        self.activity = Activity::Saving { next: None };
         cx.notify();
-        // Rope snapshots share storage. Edits made during I/O remain in the live buffer.
-        let snapshot = self.text.read(cx).text().clone();
         let format = self.document.format;
         cx.spawn_in(window, async move |this, cx| {
             let result: Result<Option<Document>, String> = async {
@@ -222,10 +242,23 @@ impl Editor {
             }
             .await;
             let _ = this.update_in(cx, |editor, window, cx| {
-                editor.busy = false;
+                let activity = std::mem::replace(&mut editor.activity, Activity::Idle);
                 match result {
                     Ok(Some(saved)) => {
                         editor.document = saved;
+                        // Serialize writes to the newly committed path, including after Save As.
+                        if let Activity::Saving { next: Some(next) } = activity
+                            && next != editor.document.text
+                        {
+                            let follow_up = if mode == SaveMode::BeforeClose {
+                                SaveMode::BeforeClose
+                            } else {
+                                SaveMode::Current
+                            };
+                            editor.refresh(window, cx);
+                            editor.save_snapshot(next, follow_up, window, cx);
+                            return;
+                        }
                         if mode == SaveMode::BeforeClose && !editor.is_dirty(cx) {
                             window.remove_window();
                             return;
@@ -241,7 +274,7 @@ impl Editor {
     }
 
     fn show_error(&mut self, reason: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.busy = true;
+        self.activity = Activity::Prompt;
         let alert = window.prompt(
             PromptLevel::Critical,
             "保存失败，请重试或另存为。",
@@ -252,7 +285,7 @@ impl Editor {
         cx.spawn_in(window, async move |this, cx| {
             let _ = alert.await;
             let _ = this.update_in(cx, |editor, window, cx| {
-                editor.busy = false;
+                editor.activity = Activity::Idle;
                 editor.text.update(cx, |text, cx| text.focus(window, cx));
                 cx.notify();
             });
@@ -297,7 +330,16 @@ impl Render for Editor {
                             .gap_2()
                             .min_w_0()
                             .child(Icon::new(IconName::FileText).text_color(theme.primary))
-                            .child(div().truncate().text_sm().child(self.label())),
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_sm()
+                                    .child(self.name().unwrap_or("未命名").to_owned()),
+                            )
+                            .when(self.dirty, |row| {
+                                row.child(div().flex_shrink_0().child("*"))
+                            }),
                     ),
             )
             .child(
@@ -337,7 +379,13 @@ impl Render for Editor {
                                     Button::new("save")
                                         .ghost()
                                         .small()
-                                        .label("保存")
+                                        .label(
+                                            if matches!(self.activity, Activity::Saving { .. }) {
+                                                "保存中…"
+                                            } else {
+                                                "保存"
+                                            },
+                                        )
                                         .tooltip("保存  Ctrl+S")
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.save(SaveMode::Current, window, cx)
