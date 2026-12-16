@@ -64,6 +64,22 @@ pub enum Endings {
     Mixed,
 }
 
+/// Both the requested path (even after deletion) and its resolved target
+/// identify an open tab. Run on the background executor, once per path.
+pub fn path_keys(path: &Path) -> impl Iterator<Item = PathBuf> {
+    let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+    let resolved = fs::canonicalize(path).ok().filter(|p| p != &absolute);
+    std::iter::once(absolute).chain(resolved).map(|path| {
+        if cfg!(windows) {
+            let mut name = path.into_os_string();
+            name.make_ascii_lowercase();
+            PathBuf::from(name)
+        } else {
+            path
+        }
+    })
+}
+
 pub fn load(path: &Path) -> io::Result<Document> {
     if !fs::metadata(path)?.is_file() {
         return Err(io::Error::new(

@@ -43,7 +43,7 @@ impl Harness {
 
     fn value(&self, cx: &TestAppContext) -> String {
         self.editor
-            .read_with(cx, |e, cx| e.buffer.text.read(cx).text().to_string())
+            .read_with(cx, |e, cx| e.current().text.read(cx).text().to_string())
     }
 }
 
@@ -54,7 +54,7 @@ fn with_editor(
 ) {
     let h = Harness::new(cx, doc);
     h.update(cx, |window, cx| {
-        let input = h.editor.read(cx).buffer.text.clone();
+        let input = h.editor.read(cx).current().text.clone();
         check(window, cx, &input);
     });
 }
@@ -389,7 +389,7 @@ fn switching_syntax_or_saving_a_copy_keeps_history(cx: &mut TestAppContext) {
     let h = Harness::new(cx, source("foo.h", "42"));
     let language = |cx: &TestAppContext| {
         h.editor
-            .read_with(cx, |e, cx| e.buffer.text.read(cx).language_name())
+            .read_with(cx, |e, cx| e.current().text.read(cx).language_name())
     };
     assert_eq!(language(cx).as_ref(), "c");
     h.update(cx, |window, cx| {
@@ -475,7 +475,7 @@ fn jump_to_line_rejects_invalid_input_and_escape_restores_selection(cx: &mut Tes
         h.press(cx, "enter");
         assert_eq!(h.title(cx), "demo.cpp");
         h.update(cx, |window, cx| {
-            let state = h.editor.read(cx).buffer.text.read(cx);
+            let state = h.editor.read(cx).current().text.read(cx);
             assert!(!state.focus_handle(cx).is_focused(window));
             assert_eq!(state.selected_range(), 0..1);
         });
@@ -507,10 +507,10 @@ fn jump_to_line_works_in_empty_and_read_only_documents(cx: &mut TestAppContext) 
         h.press(cx, "enter");
         h.update(cx, |window, cx| {
             let e = h.editor.read(cx);
-            let state = e.buffer.text.read(cx);
+            let state = e.current().text.read(cx);
             assert!(state.focus_handle(cx).is_focused(window));
-            assert_eq!(state.cursor(), e.buffer.document.text.len());
-            assert!(!e.buffer.dirty);
+            assert_eq!(state.cursor(), e.current().document.text.len());
+            assert!(!e.current().dirty);
         });
     }
 }
@@ -520,13 +520,13 @@ fn column_counts_characters_and_switching_keeps_the_selection(cx: &mut TestAppCo
     let h = Harness::new(cx, Document::default());
     h.update(cx, |window, cx| window.input("你好🐈", cx));
     h.update(cx, |window, cx| {
-        let text = &h.editor.read(cx).buffer.text;
+        let text = &h.editor.read(cx).current().text;
         assert_eq!(text.read(cx).cursor_position().character, 3);
         window.press("shift-left", cx);
         h.editor.update(cx, |e, cx| {
             e.set_language(Language::detect(Some(Path::new("test.json"))), window, cx);
             assert_eq!(
-                e.buffer.text.read(cx).selected_range(),
+                e.current().text.read(cx).selected_range(),
                 "你好".len().."你好🐈".len()
             );
         });
@@ -579,7 +579,7 @@ impl Harness {
         self.press(cx, "ctrl-o");
         assert!(cx.did_prompt_for_paths());
         cx.simulate_path_prompt_response(|options| {
-            assert!(options.files && !options.directories && !options.multiple);
+            assert!(options.files && !options.directories && options.multiple);
             path.map(|path| vec![path.to_owned()])
         });
         cx.run_until_parked();
@@ -607,7 +607,7 @@ fn open_and_new_isolate_undo_language_and_focus(cx: &mut TestAppContext) {
     h.press(cx, "x");
     assert_eq!(h.value(cx), "x{\n}");
     h.press(cx, "ctrl-n");
-    answer(cx, "放弃");
+    assert!(!cx.has_pending_prompt());
     assert_eq!(h.title(cx), "未命名");
     h.press(cx, "ctrl-z");
     assert_eq!(h.value(cx), "");
@@ -625,10 +625,9 @@ fn failed_or_cancelled_switch_keeps_current_edits_and_selection(cx: &mut TestApp
     h.press(cx, "a");
     h.press(cx, "shift-right");
     h.choose_file(cx, None);
-    h.press(cx, "ctrl-n");
+    h.press(cx, "ctrl-w");
     answer(cx, "取消");
     h.choose_file(cx, Some(&bad));
-    answer(cx, "放弃");
     assert!(cx.pending_prompt().unwrap().1.contains("UTF-8"));
     answer(cx, "确定");
     assert_eq!(h.title(cx), "orig.cpp *");
@@ -638,19 +637,20 @@ fn failed_or_cancelled_switch_keeps_current_edits_and_selection(cx: &mut TestApp
 }
 
 #[gpui_kit::test]
-fn open_after_save_requires_success_and_no_later_input(cx: &mut TestAppContext) {
+fn close_tab_after_save_requires_success_and_no_later_input(cx: &mut TestAppContext) {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("new.py");
     fs::write(&path, "print(1)").unwrap();
     let saved = tmp.path().join("old.txt");
-    let h = Harness::new(cx, Document::default());
+    let h = Harness::new(cx, crate::document::load(&path).unwrap());
+    h.press(cx, "ctrl-n");
     h.press(cx, "a");
     for target in [
         None,
         Some(tmp.path().join("missing/old.txt")),
         Some(saved.clone()),
     ] {
-        h.choose_file(cx, Some(&path));
+        h.press(cx, "ctrl-w");
         answer(cx, "保存");
         if target.as_ref() == Some(&saved) {
             h.press(cx, "b");
@@ -664,7 +664,7 @@ fn open_after_save_requires_success_and_no_later_input(cx: &mut TestAppContext) 
     }
     assert_eq!(fs::read(&saved).unwrap(), b"a");
     assert_eq!(h.value(cx), "ab");
-    h.choose_file(cx, Some(&path));
+    h.press(cx, "ctrl-w");
     answer(cx, "保存");
     assert_eq!(fs::read(&saved).unwrap(), b"ab");
     assert_eq!(h.value(cx), "print(1)");
@@ -690,21 +690,22 @@ fn drop_files(h: &Harness, paths: Vec<PathBuf>, cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn drops_use_the_switch_guard_and_accept_one_file(cx: &mut TestAppContext) {
+fn drops_keep_edits_and_open_multiple_paths_once(cx: &mut TestAppContext) {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("拖入.py");
     fs::write(&path, "pass").unwrap();
     let h = Harness::new(cx, Document::default());
     h.press(cx, "a");
-    drop_files(&h, vec![path.clone()], cx);
-    assert!(cx.has_pending_prompt());
-    answer(cx, "取消");
-    assert_eq!(h.value(cx), "a");
-    drop_files(&h, vec![path.clone()], cx);
-    answer(cx, "放弃");
+    let second = tmp.path().join("另一个.json");
+    fs::write(&second, "{}").unwrap();
+    drop_files(&h, vec![path.clone(), second.clone(), path], cx);
+    assert!(!cx.has_pending_prompt());
     assert_eq!(h.value(cx), "pass");
-    drop_files(&h, vec![path.clone(), path], cx);
-    answer(cx, "确定");
+    h.press(cx, "ctrl-tab");
+    assert_eq!(h.value(cx), "{}");
+    h.press(cx, "ctrl-tab");
+    assert_eq!(h.value(cx), "a");
+    h.press(cx, "ctrl-tab");
     drop_files(&h, vec![tmp.path().to_owned()], cx);
     assert!(cx.pending_prompt().unwrap().1.contains("普通文件"));
     answer(cx, "确定");
@@ -720,7 +721,7 @@ fn save_conflict_requires_confirmation_for_each_disk_version(cx: &mut TestAppCon
     let h = Harness::new(cx, crate::document::load(&path).unwrap());
     h.press(cx, "x");
     fs::write(&path, "def").unwrap();
-    h.press(cx, "ctrl-n");
+    h.press(cx, "ctrl-w");
     answer(cx, "保存");
     assert_eq!(fs::read(&path).unwrap(), b"def");
     answer(cx, "取消");
@@ -774,7 +775,10 @@ fn reopening_current_file_offers_safe_reload(cx: &mut TestAppContext) {
     fs::write(&path, "def").unwrap();
     h.choose_file(cx, Some(&path));
     assert_eq!(h.value(cx), "xabc");
-    assert!(h.editor.read_with(cx, |e, _| e.buffer.external.is_some()));
+    assert!(
+        h.editor
+            .read_with(cx, |e, _| e.current().external.is_some())
+    );
     let reload = |cx: &mut TestAppContext| {
         h.update(cx, |window, cx| {
             h.editor.update(cx, |editor, cx| editor.reload(window, cx));
@@ -788,7 +792,10 @@ fn reopening_current_file_offers_safe_reload(cx: &mut TestAppContext) {
     assert_eq!(h.title(cx), "test.py");
     h.press(cx, "ctrl-z");
     assert_eq!(h.value(cx), "def");
-    assert!(h.editor.read_with(cx, |e, _| e.buffer.external.is_none()));
+    assert!(
+        h.editor
+            .read_with(cx, |e, _| e.current().external.is_none())
+    );
 }
 
 #[gpui_kit::test]
@@ -800,7 +807,7 @@ fn clean_buffer_can_restore_a_deleted_file_after_confirmation(cx: &mut TestAppCo
     fs::remove_file(&path).unwrap();
     h.choose_file(cx, Some(&path));
     assert_eq!(
-        h.editor.read_with(cx, |e, _| e.buffer.external),
+        h.editor.read_with(cx, |e, _| e.current().external),
         Some(Version::Missing)
     );
     h.press(cx, "ctrl-s");
@@ -820,7 +827,10 @@ fn detect_format_only_changes_and_keep_live_buffer_on_bad_reload(cx: &mut TestAp
     for bytes in ["\u{feff}abc\n", "abc\r\n"] {
         fs::write(&path, bytes).unwrap();
         h.choose_file(cx, Some(&path));
-        assert!(h.editor.read_with(cx, |e, _| e.buffer.external.is_some()));
+        assert!(
+            h.editor
+                .read_with(cx, |e, _| e.current().external.is_some())
+        );
     }
     fs::write(&path, [0xff]).unwrap();
     h.update(cx, |window, cx| {
@@ -830,4 +840,268 @@ fn detect_format_only_changes_and_keep_live_buffer_on_bad_reload(cx: &mut TestAp
     assert_eq!(h.value(cx), "abc\n");
     assert_eq!(h.title(cx), "file.txt");
     assert_eq!(fs::read(&path).unwrap(), [0xff]);
+}
+
+#[gpui_kit::test]
+fn tabs_restore_edits_selection_undo_and_original_save_path(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("one.h");
+    let b = dir.path().join("two.cpp");
+    fs::write(&a, "abc").unwrap();
+    fs::write(&b, "def").unwrap();
+    let h = Harness::new(cx, crate::document::load(&a).unwrap());
+    h.press(cx, "x");
+    h.press(cx, "shift-right");
+    h.choose_file(cx, Some(&b));
+    assert!(!cx.has_pending_prompt());
+    h.press(cx, "y");
+    h.press(cx, "ctrl-shift-tab");
+    assert_eq!(h.title(cx), "one.h *");
+    h.press(cx, "z");
+    assert_eq!(h.value(cx), "xzbc");
+    h.press(cx, "ctrl-tab");
+    assert_eq!(h.value(cx), "ydef");
+    h.press(cx, "ctrl-z");
+    assert_eq!(h.value(cx), "def");
+    h.choose_file(cx, Some(&a));
+    assert_eq!(h.value(cx), "xzbc");
+    h.press(cx, "ctrl-s");
+    assert_eq!(fs::read(&a).unwrap(), b"xzbc");
+    assert_eq!(fs::read(&b).unwrap(), b"def");
+    h.press(cx, "ctrl-tab");
+    assert_eq!(h.title(cx), "two.cpp");
+}
+
+#[gpui_kit::test]
+fn tabs_close_window_cancel_preserves_all_even_after_discard(cx: &mut TestAppContext) {
+    let h = Harness::new(cx, Document::default());
+    h.press(cx, "a");
+    h.press(cx, "ctrl-n");
+    assert!(!cx.has_pending_prompt());
+    h.press(cx, "b");
+    h.request_close(cx);
+    answer(cx, "放弃");
+    assert_eq!(h.value(cx), "a");
+    answer(cx, "取消");
+    assert_eq!(cx.windows().len(), 1);
+    h.press(cx, "ctrl-tab");
+    assert_eq!(h.value(cx), "b");
+    h.press(cx, "ctrl-w");
+    answer(cx, "放弃");
+    assert_eq!(h.value(cx), "a");
+    h.press(cx, "ctrl-w");
+    answer(cx, "放弃");
+    assert_eq!(h.value(cx), "");
+    assert_eq!(cx.windows().len(), 1);
+    h.request_close(cx);
+    assert!(cx.windows().is_empty());
+}
+
+#[gpui_kit::test]
+fn tabs_cannot_overwrite_another_open_path(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("file.py");
+    fs::write(&path, "safe").unwrap();
+    let h = Harness::new(cx, crate::document::load(&path).unwrap());
+    h.press(cx, "ctrl-n");
+    h.press(cx, "b");
+    h.press(cx, "ctrl-s");
+    cx.simulate_new_path_selection(|_| Some(path.clone()));
+    cx.run_until_parked();
+    assert_eq!(fs::read(&path).unwrap(), b"safe");
+    assert!(cx.pending_prompt().unwrap().1.contains("标签"));
+    answer(cx, "确定");
+    assert_eq!(h.value(cx), "b");
+    h.press(cx, "ctrl-tab");
+    assert_eq!(h.value(cx), "safe");
+}
+
+#[gpui_kit::test]
+fn tabs_window_close_saves_each_file_and_aborts_on_write_failure(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.json");
+    let other = dir.path().join("other.txt");
+    fs::write(&path, "{}").unwrap();
+    let h = Harness::new(cx, crate::document::load(&path).unwrap());
+    h.press(cx, "x");
+    h.press(cx, "ctrl-n");
+    assert!(!cx.has_pending_prompt());
+    h.press(cx, "y");
+    h.press(cx, "ctrl-tab");
+    h.request_close(cx);
+    answer(cx, "保存");
+    assert_eq!(fs::read(&path).unwrap(), b"x{}");
+    answer(cx, "保存");
+    cx.simulate_new_path_selection(|_| Some(dir.path().join("bad/no.txt")));
+    cx.run_until_parked();
+    answer(cx, "确定");
+    assert_eq!(h.value(cx), "y");
+    h.press(cx, "ctrl-tab");
+    assert_eq!(h.title(cx), "demo.json");
+    h.request_close(cx);
+    assert_eq!(h.value(cx), "y");
+    answer(cx, "保存");
+    cx.simulate_new_path_selection(|_| Some(other.clone()));
+    cx.run_until_parked();
+    assert!(cx.windows().is_empty());
+    assert_eq!(fs::read(&other).unwrap(), b"y");
+}
+
+#[gpui_kit::test]
+fn tab_strip_click_double_click_drag_and_close(cx: &mut TestAppContext) {
+    let h = Harness::new(cx, source("a.cpp", "A"));
+    let id = |cx: &TestAppContext| h.editor.read_with(cx, |e, _| e.current().text.entity_id());
+    let a = id(cx);
+    h.update(cx, |window, cx| window.double_click("tab-empty", cx));
+    let b = id(cx);
+    assert_ne!(a, b);
+    h.press(cx, "b");
+    h.update(cx, |window, cx| window.click("new-tab", cx));
+    let c = id(cx);
+    assert_ne!(b, c);
+    h.update(cx, |window, cx| {
+        window.render_frame(cx);
+        let from = window.find(("tab", a)).bounds().center();
+        let to = window.find(("tab", b)).bounds().center();
+        window.drag(from, to, cx);
+    });
+    assert_eq!(id(cx), c);
+    h.press(cx, "ctrl-tab");
+    assert_eq!(id(cx), b);
+    assert_eq!(h.value(cx), "b");
+    h.update(cx, |window, cx| window.click(("tab", a), cx));
+    assert_eq!(id(cx), a);
+    h.update(cx, |window, cx| window.click(("close-tab", c), cx));
+    assert_eq!(id(cx), a);
+    h.update(cx, |window, cx| window.click(("close-tab", b), cx));
+    assert!(cx.has_pending_prompt());
+    answer(cx, "取消");
+    assert_eq!(h.value(cx), "b");
+    h.update(cx, |window, cx| window.click(("close-tab", b), cx));
+    answer(cx, "放弃");
+    assert_eq!(h.value(cx), "A");
+    assert_eq!(h.editor.read_with(cx, |e, _| e.tabs.len()), 1);
+}
+
+#[gpui_kit::test]
+fn tabs_restore_scroll_and_reveal_selected_overflow_tab(cx: &mut TestAppContext) {
+    let h = Harness::new(cx, source("long.cpp", &"int a;\n".repeat(600)));
+    h.press(cx, "ctrl-end");
+    let offset = |cx: &TestAppContext| {
+        h.editor
+            .read_with(cx, |e, cx| e.current().text.read(cx).scroll_offset().y)
+    };
+    h.update(cx, |window, cx| window.render_frame(cx));
+    let initial = offset(cx);
+    assert!(initial < px(0.));
+    for _ in 0..16 {
+        h.press(cx, "ctrl-n");
+    }
+    h.update(cx, |window, cx| window.render_frame(cx));
+    assert_eq!(offset(cx), px(0.));
+    assert!(h.editor.read_with(cx, |e, _| e.tab_scroll.offset().x) < px(0.));
+    h.press(cx, "ctrl-tab");
+    h.update(cx, |window, cx| window.render_frame(cx));
+    assert_eq!(offset(cx), initial);
+    assert_eq!(
+        h.editor.read_with(cx, |e, _| e.tab_scroll.offset().x),
+        px(0.)
+    );
+}
+
+#[gpui_kit::test]
+fn tabs_batch_picker_reuses_startup_blank_and_checks_disk_on_switch(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let a = tmp.path().join("demo.py");
+    let b = tmp.path().join("other.json");
+    fs::write(&a, "foo").unwrap();
+    fs::write(&b, "{}").unwrap();
+    let h = Harness::new(cx, Document::default());
+    h.press(cx, "ctrl-o");
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.multiple);
+        Some(vec![a.clone(), tmp.path().join("missing"), b.clone()])
+    });
+    cx.run_until_parked();
+    answer(cx, "确定");
+    assert_eq!(h.title(cx), "other.json");
+    assert_eq!(h.editor.read_with(cx, |e, _| e.tabs.len()), 2);
+    fs::write(&a, "bar").unwrap();
+    h.press(cx, "ctrl-tab");
+    assert_eq!(h.value(cx), "foo");
+    assert!(
+        h.editor
+            .read_with(cx, |e, _| e.current().external.is_some())
+    );
+    h.update(cx, |window, cx| {
+        h.editor.update(cx, |editor, cx| editor.reload(window, cx))
+    });
+    assert_eq!(h.value(cx), "bar");
+    h.press(cx, "ctrl-tab");
+    assert_eq!(h.title(cx), "other.json");
+    assert!(
+        h.editor
+            .read_with(cx, |e, _| e.current().external.is_none())
+    );
+}
+
+#[gpui_kit::test]
+fn tab_aliases_preserve_one_buffer_and_an_edited_blank_keeps_redo(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("sample.py");
+    fs::create_dir(tmp.path().join("folder")).unwrap();
+    fs::write(&path, "old").unwrap();
+    let alias = tmp.path().join("folder/../sample.py");
+    let h = Harness::new(cx, Document::default());
+    h.press(cx, "z");
+    h.press(cx, "ctrl-z");
+    h.choose_file(cx, Some(&path));
+    h.press(cx, "x");
+    h.choose_file(cx, Some(&alias));
+    assert_eq!(h.value(cx), "xold");
+    assert_eq!(h.editor.read_with(cx, |e, _| e.tabs.len()), 2);
+    h.press(cx, "ctrl-tab");
+    h.press(cx, "ctrl-y");
+    assert_eq!(h.value(cx), "z");
+    h.press(cx, "ctrl-shift-s");
+    cx.simulate_new_path_selection(|_| Some(alias.clone()));
+    cx.run_until_parked();
+    assert_eq!(fs::read(&path).unwrap(), b"old");
+    answer(cx, "确定");
+    assert_eq!(h.value(cx), "z");
+}
+
+#[gpui_kit::test]
+fn tab_strip_exposes_active_tab_to_accessibility(cx: &mut TestAppContext) {
+    let h = Harness::new(cx, source("demo.rs", ""));
+    h.update(cx, |window, cx| {
+        window.render_frame(cx);
+        let id = h.editor.read(cx).current().text.entity_id();
+        let tab = window.find(("tab", id));
+        assert_eq!(tab.role(), Some(gpui_kit::Role::Tab));
+        assert_eq!(tab.selected(), Some(true));
+    });
+}
+
+#[gpui_kit::test]
+fn tabs_keep_selected_item_in_view_when_window_shrinks(cx: &mut TestAppContext) {
+    let h = Harness::new(cx, Document::default());
+    for _ in 0..12 {
+        h.press(cx, "ctrl-n");
+    }
+    h.update(cx, |window, cx| window.render_frame(cx));
+    cx.simulate_window_resize(h.window, gpui_kit::size(px(360.), px(220.)));
+    cx.run_until_parked();
+    h.update(cx, |window, cx| {
+        window.render_frame(cx);
+        let editor = h.editor.read(cx);
+        let tab = window
+            .find(("tab", editor.current().text.entity_id()))
+            .bounds();
+        let strip = editor.tab_scroll.bounds();
+        assert!(
+            tab.left() >= strip.left() && tab.right() <= strip.right(),
+            "{tab:?} in {strip:?}"
+        );
+    });
 }

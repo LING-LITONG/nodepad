@@ -6,11 +6,11 @@ impl Editor {
         if !matches!(self.activity, Activity::Idle) {
             return;
         }
-        let Some(path) = self.buffer.document.path.clone() else {
+        let Some(path) = self.current().document.path.clone() else {
             return;
         };
-        let id = self.buffer.text.entity_id();
-        let baseline = self.buffer.document.version;
+        let id = self.current().text.entity_id();
+        let baseline = self.current().document.version;
         cx.spawn_in(window, async move |this, cx| {
             let probe = path.clone();
             let Ok(version) = cx
@@ -21,7 +21,7 @@ impl Editor {
                 return;
             };
             let _ = this.update_in(cx, |editor, _, cx| {
-                let buffer = &mut editor.buffer;
+                let buffer = &mut editor.tabs[editor.active];
                 if buffer.text.entity_id() != id
                     || buffer.document.path.as_ref() != Some(&path)
                     || buffer.document.version != baseline
@@ -67,7 +67,8 @@ impl Editor {
                     .ghost()
                     .label("保留当前")
                     .on_click(cx.listener(|editor, _, window, cx| {
-                        editor.buffer.dismissed = editor.buffer.external.take();
+                        let tab = &mut editor.tabs[editor.active];
+                        tab.dismissed = tab.external.take();
                         editor.focus_text(window, cx);
                         cx.notify();
                     })),
@@ -80,22 +81,25 @@ impl Editor {
                         .on_click(cx.listener(|editor, _, window, cx| editor.reload(window, cx))),
                 )
             })
-            .when(missing && !self.buffer.document.format.read_only(), |row| {
-                row.child(Button::new("copy-out").small().label("另存为…").on_click(
-                    cx.listener(|editor, _, window, cx| editor.save(SaveMode::As, window, cx)),
-                ))
-            })
+            .when(
+                missing && !self.current().document.format.read_only(),
+                |row| {
+                    row.child(Button::new("copy-out").small().label("另存为…").on_click(
+                        cx.listener(|editor, _, window, cx| editor.save(SaveMode::As, window, cx)),
+                    ))
+                },
+            )
     }
 
     pub(super) fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !matches!(self.activity, Activity::Idle) {
             return;
         }
-        let Some(path) = self.buffer.document.path.clone() else {
+        let Some(path) = self.current().document.path.clone() else {
             return;
         };
         if !self.is_dirty(cx) {
-            self.proceed(Transition::Open(path), window, cx);
+            self.reload_path(path, window, cx);
             return;
         }
         self.activity = Activity::Prompt;
@@ -111,7 +115,7 @@ impl Editor {
             let _ = this.update_in(cx, |editor, window, cx| {
                 editor.activity = Activity::Idle;
                 if let Ok(1) = answer {
-                    editor.proceed(Transition::Open(path), window, cx);
+                    editor.reload_path(path, window, cx);
                 } else {
                     editor.focus_text(window, cx);
                 }
@@ -124,12 +128,12 @@ impl Editor {
         &mut self,
         version: Version,
         snapshot: Rope,
-        after: Option<Transition>,
+        after: Option<Closing>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.buffer.external = Some(version);
-        self.buffer.dismissed = None;
+        self.tabs[self.active].external = Some(version);
+        self.tabs[self.active].dismissed = None;
         self.activity = Activity::Prompt;
         let (title, reason, confirm) = if version == Version::Missing {
             ("原文件已被删除", "要在原位置重新创建文件吗？", "重新创建")

@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 icon_assets!(
     EditorIcons,
-    [FileCode, FilePlus, FolderOpen, Save, SavePen, Lock, X]
+    [FileCode, FilePlus, FolderOpen, Save, SavePen, Lock, X, Plus]
 );
 
 struct AppAssets;
@@ -38,8 +38,14 @@ impl AssetSource for AppAssets {
 }
 
 fn main() {
-    let path = std::env::args_os().nth(1).map(PathBuf::from);
-    let initial = open(path.as_deref());
+    let mut paths: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    // Keep single-file startup errors in the editor. Multi-file startup uses
+    // the same batch loader as the system picker, including partial failures.
+    let initial = if paths.len() == 1 {
+        open(paths.pop().as_deref())
+    } else {
+        open(None)
+    };
     gpui_kit::application()
         .with_assets(AppAssets)
         .run(move |cx| {
@@ -66,7 +72,13 @@ fn main() {
                         Theme::sync_system_appearance(Some(window), cx);
                     })
                     .detach();
-                cx.new(|cx| editor::Editor::start(initial, window, cx))
+                cx.new(|cx| {
+                    let mut editor = editor::Editor::start(initial, window, cx);
+                    if !paths.is_empty() {
+                        editor.open_files(paths, window, cx);
+                    }
+                    editor
+                })
             });
             cx.spawn(async move |cx| match opening.await {
                 Ok(_) => cx.update(|cx| cx.activate(true)),
@@ -155,6 +167,7 @@ fn window_icons_are_available_offline() {
         FileCode,
         FilePlus,
         FolderOpen,
+        Plus,
         Save,
         SavePen,
         Lock,

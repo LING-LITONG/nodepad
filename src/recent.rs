@@ -43,19 +43,30 @@ impl RecentFiles {
     }
 
     pub fn record(&mut self, path: &Path) {
-        let Ok(path) = std::path::absolute(path) else {
-            return;
-        };
-        if path.to_str().is_none() || self.store.as_ref() == Some(&path) {
-            return;
-        }
+        self.record_many(std::iter::once(path));
+    }
+
+    pub fn record_many<'a>(&mut self, paths: impl Iterator<Item = &'a Path>) {
         self.refresh();
-        if self.paths.first() == Some(&path) {
+        let mut changed = false;
+        for path in paths {
+            let Ok(path) = std::path::absolute(path) else {
+                continue;
+            };
+            if path.to_str().is_none()
+                || self.store.as_ref() == Some(&path)
+                || self.paths.first() == Some(&path)
+            {
+                continue;
+            }
+            self.paths.retain(|other| !same_path(other, &path));
+            self.paths.insert(0, path);
+            self.paths.truncate(LIMIT);
+            changed = true;
+        }
+        if !changed {
             return;
         }
-        self.paths.retain(|other| !same_path(other, &path));
-        self.paths.insert(0, path);
-        self.paths.truncate(LIMIT);
         if let Err(err) = self.persist() {
             eprintln!("无法写入最近文件记录，{}", err);
         }
@@ -79,7 +90,7 @@ impl RecentFiles {
     }
 }
 
-pub fn same_path(a: &Path, b: &Path) -> bool {
+fn same_path(a: &Path, b: &Path) -> bool {
     if a == b {
         return true;
     }

@@ -16,18 +16,35 @@ use gpui_kit::{
 };
 use std::path::{Path, PathBuf};
 
+mod close;
 mod external;
 mod files;
 mod indent;
 mod navigation;
 mod save;
+mod tabs;
 
-gpui_kit::actions!(nodepad, [Save, SaveAs, GoToLine, NewFile, OpenFile]);
+gpui_kit::actions!(
+    nodepad,
+    [
+        Save,
+        SaveAs,
+        GoToLine,
+        NewFile,
+        OpenFile,
+        NextTab,
+        PreviousTab,
+        CloseTab
+    ]
+);
 
 pub fn init(cx: &mut App) {
     language::register_grammars();
     cx.bind_keys([
         KeyBinding::new("ctrl-n", NewFile, None),
+        KeyBinding::new("ctrl-tab", NextTab, None),
+        KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
+        KeyBinding::new("ctrl-w", CloseTab, None),
         KeyBinding::new("ctrl-o", OpenFile, None),
         KeyBinding::new("ctrl-g", GoToLine, None),
         KeyBinding::new("ctrl-s", Save, None),
@@ -42,10 +59,9 @@ enum SaveMode {
     Confirmed(Version),
 }
 
-enum Transition {
-    New,
-    Open(PathBuf),
-    Close,
+enum Closing {
+    Tab,
+    Window(Vec<(gpui_kit::EntityId, Rope)>),
 }
 
 enum Activity {
@@ -56,6 +72,7 @@ enum Activity {
 }
 
 struct Buffer {
+    untitled: usize,
     document: Document,
     text: Entity<EditorState>,
     language: Language,
@@ -65,7 +82,10 @@ struct Buffer {
 }
 
 pub struct Editor {
-    buffer: Buffer,
+    tabs: Vec<Buffer>,
+    active: usize,
+    placeholder: bool,
+    tab_scroll: gpui_kit::ScrollHandle,
     recent: crate::recent::RecentFiles,
     dragging: Option<gpui_kit::ExternalPaths>,
     startup_error: Option<String>,
@@ -78,24 +98,40 @@ impl Buffer {
     fn new(document: Document, window: &mut Window, cx: &mut Context<Editor>) -> Self {
         let language = Language::detect(document.path.as_deref());
         let text = cx.new(|cx| {
-            let state = EditorState::new(window, cx)
+            EditorState::new(window, cx)
                 .language(language.id)
                 .tab_size(language.tab_size(false))
                 .auto_close(false)
                 .smart_indent(language.smart_indent())
                 .folding(false)
-                .default_value(document.text.clone());
-            state.focus(window, cx);
-            state
+                .default_value(document.text.clone())
         });
-        cx.subscribe_in(&text, window, |this, _, event: &InputEvent, window, cx| {
-            if matches!(event, InputEvent::Change) && this.is_dirty(cx) != this.buffer.dirty {
-                this.refresh(window, cx);
-            }
-        })
+        cx.subscribe_in(
+            &text,
+            window,
+            |editor, sender, event: &InputEvent, window, cx| {
+                if !matches!(event, InputEvent::Change) {
+                    return;
+                }
+                if let Some(index) = editor.tabs.iter().position(|tab| tab.text == *sender) {
+                    let tab = &mut editor.tabs[index];
+                    let dirty = tab.is_dirty(cx);
+                    if dirty != tab.dirty {
+                        tab.dirty = dirty;
+                        editor.placeholder = false;
+                        if index == editor.active {
+                            editor.refresh(window, cx);
+                        } else {
+                            cx.notify();
+                        }
+                    }
+                }
+            },
+        )
         .detach();
 
         Self {
+            untitled: 1,
             document,
             text,
             language,
@@ -131,6 +167,12 @@ impl Editor {
                 .unwrap_or(true)
         });
 
+        cx.observe_window_bounds(window, |editor, _, cx| {
+            editor.tab_scroll.scroll_to_item(editor.active);
+            cx.notify();
+        })
+        .detach();
+
         cx.observe_window_activation(window, |editor, window, cx| {
             if window.is_window_active() {
                 editor.check_disk(window, cx);
@@ -145,22 +187,26 @@ impl Editor {
         let mut editor = Self {
             recent,
             dragging: None,
-            buffer: Buffer::new(document, window, cx),
+            placeholder: document.path.is_none() && document.text.is_empty(),
+            tabs: vec![Buffer::new(document, window, cx)],
+            active: 0,
+            tab_scroll: gpui_kit::ScrollHandle::new(),
             startup_error: None,
             code_font: crate::code_font::select(cx),
             jump: None,
             activity: Activity::Idle,
         };
+        editor.focus_text(window, cx);
         editor.refresh(window, cx);
         editor
     }
 
     fn set_language(&mut self, language: Language, window: &mut Window, cx: &mut Context<Self>) {
-        if self.buffer.language == language {
+        if self.current().language == language {
             return;
         }
-        self.buffer.language = language;
-        self.buffer.text.update(cx, |text, cx| {
+        self.tabs[self.active].language = language;
+        self.current().text.update(cx, |text, cx| {
             text.set_highlighter(language.id, cx);
             text.set_tab_size(language.tab_size(false), cx);
             text.set_smart_indent(language.smart_indent(), window, cx);
@@ -168,28 +214,23 @@ impl Editor {
         cx.notify();
     }
 
-    fn name(&self) -> Option<&str> {
-        self.buffer.document.path.as_deref()?.file_name()?.to_str()
+    fn current(&self) -> &Buffer {
+        &self.tabs[self.active]
     }
 
     fn label(&self) -> String {
-        let name = self.name().unwrap_or("未命名");
-        if self.buffer.document.format.read_only() {
-            format!("{name}（只读）")
-        } else if self.buffer.dirty {
-            format!("{name} *")
-        } else {
-            name.to_owned()
-        }
+        self.current().label()
     }
 
     fn is_dirty(&self, cx: &App) -> bool {
-        self.buffer.text.read(cx).text() != self.buffer.document.text.as_str()
+        self.current().is_dirty(cx)
     }
 
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.buffer.dirty = self.is_dirty(cx);
-        if self.buffer.dirty {
+        self.tabs[self.active].dirty = self.is_dirty(cx);
+        // Saving under another name or showing a dirty indicator changes tab width.
+        self.tab_scroll.scroll_to_item(self.active);
+        if self.current().dirty {
             self.startup_error = None;
         }
         window.set_window_title(&format!("{} — Nodepad", self.label()));
@@ -197,7 +238,7 @@ impl Editor {
     }
 
     fn focus_text(&self, window: &mut Window, cx: &mut Context<Self>) {
-        self.buffer
+        self.current()
             .text
             .update(cx, |text, cx| text.focus(window, cx));
     }
@@ -232,7 +273,7 @@ impl Editor {
 impl Render for Editor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let format = self.buffer.document.format;
+        let format = self.current().document.format;
         div()
             .size_full()
             .flex()
@@ -259,9 +300,20 @@ impl Render for Editor {
                 }),
             )
             .on_drop(cx.listener(Self::drop_files))
-            .on_action(cx.listener(|editor, _: &NewFile, window, cx| {
-                editor.request(Transition::New, window, cx)
+            .on_action(cx.listener(|editor, _: &NextTab, window, cx| {
+                editor.switch_to((editor.active + 1) % editor.tabs.len(), window, cx)
             }))
+            .on_action(cx.listener(|editor, _: &PreviousTab, window, cx| {
+                editor.switch_to(
+                    (editor.active + editor.tabs.len() - 1) % editor.tabs.len(),
+                    window,
+                    cx,
+                )
+            }))
+            .on_action(cx.listener(|editor, _: &CloseTab, window, cx| {
+                editor.close_tab(editor.active, window, cx)
+            }))
+            .on_action(cx.listener(|editor, _: &NewFile, window, cx| editor.new_tab(window, cx)))
             .on_action(
                 cx.listener(|editor, _: &OpenFile, window, cx| editor.choose_file(window, cx)),
             )
@@ -294,26 +346,27 @@ impl Render for Editor {
                             .min_w_0()
                             .child(self.file_menu(cx))
                             .child(div().w(px(1.)).h(px(15.)).bg(theme.border).flex_shrink_0())
-                            .child(
-                                Icon::new(if self.buffer.language == PLAIN {
-                                    IconName::FileText
-                                } else {
-                                    IconName::FileCode
-                                })
-                                .text_color(theme.primary),
-                            )
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_sm()
-                                    .child(self.name().unwrap_or("未命名").to_owned()),
-                            )
-                            .when(self.buffer.dirty, |row| {
-                                row.child(div().flex_shrink_0().child("*"))
-                            }),
+                            .child(div().text_sm().child("Nodepad"))
+                            .when_some(
+                                self.current()
+                                    .document
+                                    .path
+                                    .as_deref()
+                                    .and_then(Path::parent),
+                                |row, parent| {
+                                    row.child(
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .text_xs()
+                                            .text_color(theme.muted_foreground)
+                                            .child(parent.display().to_string()),
+                                    )
+                                },
+                            ),
                     ),
             )
+            .child(self.tab_bar(cx))
             .when_some(self.startup_error.clone(), |column, reason| {
                 column.child(
                     div()
@@ -324,7 +377,7 @@ impl Render for Editor {
                         .child(div().text_color(theme.danger).child(reason)),
                 )
             })
-            .when_some(self.buffer.external, |column, version| {
+            .when_some(self.current().external, |column, version| {
                 column.child(self.external_bar(version, cx))
             })
             .when(self.jump.is_some(), |column| {
@@ -337,7 +390,7 @@ impl Render for Editor {
                     .overflow_hidden()
                     .capture_action(cx.listener(Self::before_enter))
                     .child(
-                        CodeEditor::new(&self.buffer.text)
+                        CodeEditor::new(&self.current().text)
                             .aria_label("正文")
                             .w_full()
                             .h(relative(1.))

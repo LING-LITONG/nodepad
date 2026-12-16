@@ -1,5 +1,7 @@
 use super::*;
+use crate::document::path_keys;
 use gpui_kit::PathPromptOptions;
+use std::collections::HashMap;
 
 impl Editor {
     pub(super) fn choose_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -10,7 +12,7 @@ impl Editor {
         let choice = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
-            multiple: false,
+            multiple: true,
             prompt: None,
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -19,7 +21,7 @@ impl Editor {
                 editor.activity = Activity::Idle;
                 match result {
                     Ok(Ok(Some(paths))) if !paths.is_empty() => {
-                        editor.request(Transition::Open(paths[0].clone()), window, cx)
+                        editor.open_files(paths, window, cx)
                     }
                     Ok(Ok(_)) => editor.focus_text(window, cx),
                     _ => editor.show_error("打开失败", "无法使用系统文件选择器。", window, cx),
@@ -29,126 +31,119 @@ impl Editor {
         .detach();
     }
 
-    pub(super) fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if matches!(self.activity, Activity::Idle) && !self.is_dirty(cx) {
-            return true;
-        }
-        self.request(Transition::Close, window, cx);
-        false
-    }
-
-    pub(super) fn request(
+    pub(crate) fn open_files(
         &mut self,
-        action: Transition,
+        paths: Vec<PathBuf>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !matches!(self.activity, Activity::Idle) {
+        if paths.is_empty() || !matches!(self.activity, Activity::Idle) {
             return;
         }
-        if let Transition::Open(path) = &action
-            && self
-                .buffer
-                .document
-                .path
-                .as_deref()
-                .is_some_and(|current| crate::recent::same_path(current, path))
-        {
-            self.buffer.dismissed = None;
-            self.check_disk(window, cx);
-            self.focus_text(window, cx);
-            return;
-        }
-        if !self.is_dirty(cx) {
-            self.proceed(action, window, cx);
-            return;
-        }
-
-        self.activity = Activity::Prompt;
-        let name = self.name().unwrap_or("未命名");
-        let question = if name.chars().count() > 9 {
-            "要保存对当前文件的修改吗？".to_owned()
-        } else {
-            format!("要保存对“{name}”的修改吗？")
-        };
-        let answer = window.prompt(
-            PromptLevel::Warning,
-            &question,
-            Some("选择放弃将丢失未保存的修改。"),
-            &[
-                PromptButton::ok("保存"),
-                PromptButton::new("放弃"),
-                PromptButton::cancel("取消"),
-            ],
-            cx,
-        );
+        let existing: Vec<_> = self
+            .tabs
+            .iter()
+            .map(|tab| tab.document.path.clone())
+            .collect();
+        // Only an untouched startup page is disposable. A user-created blank tab
+        // may still have a custom language, selections, or redo history.
+        let replace_blank = self.placeholder && self.tabs.len() == 1 && !self.is_dirty(cx);
+        self.activity = Activity::Opening;
         cx.spawn_in(window, async move |this, cx| {
-            let choice = answer.await;
+            let (documents, opened, failures) = cx
+                .background_spawn(async move {
+                    let mut known = HashMap::new();
+                    for (i, path) in existing.iter().enumerate() {
+                        if let Some(path) = path {
+                            known.extend(path_keys(path).map(|key| (key, i)));
+                        }
+                    }
+                    let mut documents = Vec::new();
+                    let mut opened = Vec::new();
+                    let mut failures = Vec::new();
+                    for path in paths {
+                        let keys: Vec<_> = path_keys(&path).collect();
+                        if let Some(&index) = keys.iter().find_map(|key| known.get(key)) {
+                            opened.push(index);
+                            continue;
+                        }
+                        match crate::open(Some(&path)) {
+                            Ok(document) => {
+                                let index = existing.len() + documents.len();
+                                known.extend(keys.into_iter().map(|key| (key, index)));
+                                opened.push(index);
+                                documents.push(document);
+                            }
+                            Err(reason) => failures.push(reason),
+                        }
+                    }
+                    (documents, opened, failures)
+                })
+                .await;
             let _ = this.update_in(cx, |editor, window, cx| {
                 editor.activity = Activity::Idle;
-                match choice {
-                    Ok(0) => {
-                        let snapshot = editor.buffer.text.read(cx).text().clone();
-                        editor.save_snapshot(snapshot, SaveMode::Current, Some(action), window, cx);
+                for doc in documents {
+                    editor.tabs.push(Buffer::new(doc, window, cx));
+                }
+                if let Some(mut index) = opened.last().copied() {
+                    editor.recent.record_many(
+                        opened
+                            .iter()
+                            .filter_map(|&i| editor.tabs[i].document.path.as_deref()),
+                    );
+                    if replace_blank && editor.placeholder && !editor.is_dirty(cx) {
+                        editor.tabs.remove(0);
+                        index -= 1;
                     }
-                    Ok(1) => editor.proceed(action, window, cx),
-                    _ => editor.focus_text(window, cx),
+                    editor.placeholder = false;
+                    editor.tabs[index].dismissed = None;
+                    editor.switch_to(index, window, cx);
+                }
+                if let Some(first) = failures.first() {
+                    let title = if failures.len() == 1 {
+                        "无法打开文件".to_owned()
+                    } else {
+                        format!("有 {} 个文件无法打开", failures.len())
+                    };
+                    editor.show_error(&title, first, window, cx);
                 }
             });
         })
         .detach();
     }
 
-    pub(super) fn proceed(
+    pub(super) fn reload_path(
         &mut self,
-        action: Transition,
+        path: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match action {
-            Transition::Close => window.remove_window(),
-            Transition::New => self.install(Document::default(), window, cx),
-            Transition::Open(path) => {
-                // Keep the live buffer and undo stack until a successful read.
-                let before = self.buffer.text.read(cx).text().clone();
-                self.activity = Activity::Opening;
-                cx.spawn_in(window, async move |this, cx| {
-                    let result = cx
-                        .background_spawn(async move { crate::open(Some(&path)) })
-                        .await;
-                    let _ = this.update_in(cx, |editor, window, cx| {
-                        editor.activity = Activity::Idle;
-                        match result {
-                            Ok(doc) if editor.buffer.text.read(cx).text() == &before => {
-                                editor.install(doc, window, cx)
-                            }
-                            Ok(_) => editor.show_error(
-                                "已取消打开",
-                                "读取期间正文发生变化，已保留当前编辑。",
-                                window,
-                                cx,
-                            ),
-                            Err(reason) => editor.show_error("无法打开文件", &reason, window, cx),
-                        }
-                    });
-                })
-                .detach();
-            }
-        }
+        let before = self.current().text.read(cx).text().clone();
+        self.activity = Activity::Opening;
+        cx.spawn_in(window, async move |this, cx| {
+            let result = cx
+                .background_spawn(async move { crate::open(Some(&path)) })
+                .await;
+            let _ = this.update_in(cx, |editor, window, cx| {
+                editor.activity = Activity::Idle;
+                match result {
+                    Ok(doc) if editor.current().text.read(cx).text() == &before => {
+                        editor.tabs[editor.active] = Buffer::new(doc, window, cx);
+                        editor.switch_to(editor.active, window, cx);
+                    }
+                    Ok(_) => editor.show_error(
+                        "已取消重新加载",
+                        "读取期间正文发生变化，已保留当前编辑。",
+                        window,
+                        cx,
+                    ),
+                    Err(reason) => editor.show_error("无法打开文件", &reason, window, cx),
+                }
+            });
+        })
+        .detach();
     }
 
-    fn install(&mut self, document: Document, window: &mut Window, cx: &mut Context<Self>) {
-        self.startup_error = None;
-        self.jump = None;
-        if let Some(path) = &document.path {
-            self.recent.record(path);
-        }
-        self.buffer = Buffer::new(document, window, cx);
-        self.refresh(window, cx);
-    }
-}
-
-impl Editor {
     pub(super) fn drop_files(
         &mut self,
         paths: &gpui_kit::ExternalPaths,
@@ -159,10 +154,7 @@ impl Editor {
         if !matches!(self.activity, Activity::Idle) {
             return;
         }
-        match paths.paths() {
-            [path] => self.request(Transition::Open(path.clone()), window, cx),
-            _ => self.show_error("无法打开文件", "请一次拖入一个文件。", window, cx),
-        }
+        self.open_files(paths.paths().to_vec(), window, cx);
     }
 
     pub(super) fn file_menu(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
@@ -171,8 +163,8 @@ impl Editor {
             component::menu::{DropdownMenu, PopupMenuItem},
         };
         let handle = cx.weak_entity();
-        let focus = self.buffer.text.read(cx).focus_handle(cx);
-        let readonly = self.buffer.document.format.read_only();
+        let focus = self.current().text.read(cx).focus_handle(cx);
+        let readonly = self.current().document.format.read_only();
         Button::new("file-menu")
             .ghost()
             .small()
@@ -204,6 +196,7 @@ impl Editor {
                         Box::new(SaveAs),
                         readonly,
                     )
+                    .menu_with_icon("关闭标签", IconName::X, Box::new(CloseTab))
                     .separator()
                     .label("最近打开");
                 if paths.is_empty() {
@@ -251,7 +244,7 @@ impl Editor {
                         .accessibility_label(label)
                         .on_click(move |_, window, cx| {
                             let _ = target.update(cx, |editor, cx| {
-                                editor.request(Transition::Open(path.clone()), window, cx)
+                                editor.open_files(vec![path.clone()], window, cx)
                             });
                         }),
                     );

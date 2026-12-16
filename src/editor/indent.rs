@@ -8,20 +8,20 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if action.secondary || self.buffer.document.format.read_only() {
+        if action.secondary || self.current().document.format.read_only() {
             return;
         }
-        if self.buffer.language == PLAIN {
-            self.buffer
+        if self.current().language == PLAIN {
+            self.current()
                 .text
                 .update(cx, |text, cx| text.replace("\n", window, cx));
             cx.stop_propagation();
             return;
         }
-        let state = self.buffer.text.read(cx);
-        if self.buffer.language.id == "json" && state.selections().len() == 1 {
+        let state = self.current().text.read(cx);
+        if self.current().language.id == "json" && state.selections().len() == 1 {
             let (newline, caret) = json_newline(state);
-            self.buffer.text.update(cx, |text, cx| {
+            self.current().text.update(cx, |text, cx| {
                 text.replace(newline, window, cx);
                 if text.cursor() != caret {
                     text.set_selected_range(caret..caret, cx);
@@ -34,9 +34,9 @@ impl Editor {
         let line = rope.slice_line(rope.offset_to_point(state.cursor()).row);
         let mut indent = line.chars().take_while(|c| *c == ' ' || *c == '\t');
         let hard_tabs = indent.next() == Some('\t') && indent.all(|c| c == '\t');
-        let size = self.buffer.language.tab_size(hard_tabs);
+        let size = self.current().language.tab_size(hard_tabs);
         if state.indent_tab_size().hard_tabs != size.hard_tabs {
-            self.buffer
+            self.current()
                 .text
                 .update(cx, |text, cx| text.set_tab_size(size, cx));
         }

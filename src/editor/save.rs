@@ -1,5 +1,5 @@
 use super::*;
-use crate::document::WriteOutcome;
+use crate::document::{WriteOutcome, path_keys};
 
 enum SaveResult {
     Cancelled,
@@ -9,11 +9,11 @@ enum SaveResult {
 
 impl Editor {
     pub(super) fn save(&mut self, mode: SaveMode, window: &mut Window, cx: &mut Context<Self>) {
-        if self.buffer.document.format.read_only() {
+        if self.current().document.format.read_only() {
             return;
         }
         // Share the buffer at the moment of the request, excluding later edits.
-        let snapshot = self.buffer.text.read(cx).text().clone();
+        let snapshot = self.current().text.read(cx).text().clone();
         match &mut self.activity {
             Activity::Saving { next } if mode == SaveMode::Current => *next = Some(snapshot),
             Activity::Idle => self.save_snapshot(snapshot, mode, None, window, cx),
@@ -25,27 +25,30 @@ impl Editor {
         &mut self,
         snapshot: Rope,
         mode: SaveMode,
-        after: Option<Transition>,
+        after: Option<Closing>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let path = self.buffer.document.path.clone();
+        let path = self.current().document.path.clone();
         let chooser = if mode == SaveMode::As || path.is_none() {
             let directory = path
                 .as_deref()
                 .and_then(Path::parent)
                 .unwrap_or_else(|| Path::new(""));
-            Some(cx.prompt_for_new_path(directory, Some(self.name().unwrap_or("未命名.txt"))))
+            Some(cx.prompt_for_new_path(
+                directory,
+                Some(self.current().filename().unwrap_or("未命名.txt")),
+            ))
         } else {
             if mode == SaveMode::Current
-                && snapshot == self.buffer.document.text
-                && self.buffer.external.is_none()
-                && self.buffer.dismissed.is_none()
+                && snapshot == self.current().document.text
+                && self.current().external.is_none()
+                && self.current().dismissed.is_none()
             {
                 if let Some(action) = after
                     && !self.is_dirty(cx)
                 {
-                    self.proceed(action, window, cx);
+                    self.finish_close(action, window, cx);
                 } else {
                     self.check_disk(window, cx);
                 }
@@ -55,8 +58,16 @@ impl Editor {
         };
         self.activity = Activity::Saving { next: None };
         cx.notify();
-        let format = self.buffer.document.format;
-        let baseline = self.buffer.document.version;
+        let choosing = chooser.is_some();
+        let other_paths: Vec<_> = self
+            .tabs
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| choosing && *i != self.active)
+            .filter_map(|(_, tab)| tab.document.path.clone())
+            .collect();
+        let format = self.current().document.format;
+        let baseline = self.current().document.version;
         cx.spawn_in(window, async move |this, cx| {
             let result: Result<SaveResult, String> = async {
                 let destination = match chooser {
@@ -71,19 +82,23 @@ impl Editor {
                 };
                 let to_write = snapshot.clone();
                 cx.background_spawn(async move {
+                    let destination_keys: Vec<_> = if choosing {
+                        path_keys(&destination).collect()
+                    } else {
+                        Vec::new()
+                    };
+                    let same_destination =
+                        |p: &PathBuf| path_keys(p).any(|key| destination_keys.contains(&key));
+                    if other_paths.iter().any(same_destination) {
+                        return Err("文件已在其他标签中打开，请换一个路径。".into());
+                    }
                     // Save As to the current file must not bypass the conflict check.
                     let expected = match mode {
                         SaveMode::Confirmed(version) => Some(version),
                         SaveMode::Current => Some(baseline),
                         SaveMode::As => path
                             .as_ref()
-                            .filter(|p| {
-                                crate::recent::same_path(p, &destination)
-                                    || std::fs::canonicalize(p).is_ok_and(|original| {
-                                        std::fs::canonicalize(&destination)
-                                            .is_ok_and(|to| original == to)
-                                    })
-                            })
+                            .filter(|p| same_destination(p))
                             .map(|_| baseline),
                     };
                     let text = to_write.to_string();
@@ -107,23 +122,25 @@ impl Editor {
                 let activity = std::mem::replace(&mut editor.activity, Activity::Idle);
                 match result {
                     Ok(SaveResult::Saved(saved)) => {
-                        editor.buffer.external = None;
-                        editor.buffer.dismissed = None;
-                        let changed_path = editor.buffer.document.path != saved.path;
-                        editor.buffer.document = saved;
+                        let tab = &mut editor.tabs[editor.active];
+                        tab.external = None;
+                        tab.dismissed = None;
+                        let changed_path = tab.document.path != saved.path;
+                        tab.document = saved;
+                        editor.placeholder = false;
                         if changed_path {
-                            if let Some(path) = &editor.buffer.document.path {
+                            if let Some(path) = &tab.document.path {
                                 editor.recent.record(path);
                             }
                             editor.set_language(
-                                Language::detect(editor.buffer.document.path.as_deref()),
+                                Language::detect(editor.current().document.path.as_deref()),
                                 window,
                                 cx,
                             );
                         }
                         // Serialize writes to the newly committed path, including after Save As.
                         if let Activity::Saving { next: Some(next) } = activity
-                            && next != editor.buffer.document.text
+                            && next != editor.current().document.text
                         {
                             editor.refresh(window, cx);
                             editor.save_snapshot(next, SaveMode::Current, after, window, cx);
@@ -131,9 +148,9 @@ impl Editor {
                         }
                         editor.refresh(window, cx);
                         if let Some(action) = after
-                            && !editor.buffer.dirty
+                            && !editor.current().dirty
                         {
-                            editor.proceed(action, window, cx);
+                            editor.finish_close(action, window, cx);
                         }
                         return;
                     }
