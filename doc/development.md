@@ -31,6 +31,7 @@ cargo fmt --check
 cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 cargo build --locked
+cargo build --release --locked
 ```
 
 运行窗口还需要可用的图形会话、图形驱动和中文字体。实际启动方法见[使用说明](usage.md)。内存有限时可设置 `CARGO_PROFILE_DEV_DEBUG=0` 减少调试信息。
@@ -71,7 +72,8 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 
 - 用 `cargo test --locked document` 验证格式和写入，用 `cargo test --locked editor` 验证操作、对话框响应和关闭保护。测试从临时目录创建样本，模拟写入中断、文件选择取消及保存期间继续编辑。
 - 保存时创建同目录临时文件，写完后同步并替换目标。覆盖时复制普通文件权限，拒绝只读和非普通文件。文件替换可能改变文件标识、硬链接和平台特有元数据，不检测其他程序的并发写入。
-- Linux 的另存为需要桌面文件选择服务。Xvfb 下的 Linux 检查只验证已有路径的读写和点击取消。Windows 的新建和另存为通过系统文件对话框完成。
+- Windows 的首次保存和另存为通过系统文件对话框完成。
+- Linux 首次保存和另存为需要桌面文件选择服务。此次在 Ubuntu 24.04 上用会话 D-Bus、`xdg-desktop-portal` 和 `xdg-desktop-portal-gtk` 验证。X11 使用 Xvfb 和 Openbox，Wayland 使用无头 Sway 并禁用 Xwayland。检查时用临时目录保存，分别比对原件和副本的字节。具体覆盖范围见[工作日志](WORK_LOG.md#2026-12-16--020-linux-原生版验证)。
 - 本地按版本放到 `releases/<版本号>/`，保存独立的 `nodepad.exe`、试用 ZIP 和 Git 源码归档。当前工作区已用 `.git/info/exclude` 忽略 `/releases/`，其他克隆需自行配置本地排除。打包时核对版本号与 `Cargo.toml` 一致，并对比解压后程序与构建产物。
 
 ## 代码入口
