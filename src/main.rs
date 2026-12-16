@@ -2,6 +2,7 @@
 
 mod document;
 mod editor;
+mod language;
 
 use document::Document;
 use gpui_kit::{

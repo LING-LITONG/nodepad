@@ -50,7 +50,7 @@ impl Harness {
 fn with_editor(
     cx: &mut TestAppContext,
     doc: Document,
-    check: impl FnOnce(&mut Window, &mut App, &Entity<TextareaState>),
+    check: impl FnOnce(&mut Window, &mut App, &Entity<EditorState>),
 ) {
     let h = Harness::new(cx, doc);
     h.update(cx, |window, cx| {
@@ -336,4 +336,105 @@ fn long_names_leave_room_for_window_controls(cx: &mut TestAppContext) {
         let bounds = window.find("window-controls").bounds();
         assert!(bounds.right() <= window.viewport_size().width);
     });
+}
+
+fn source(file: &str, code: &str) -> Document {
+    Document {
+        path: Some(file.into()),
+        text: code.into(),
+        ..Document::default()
+    }
+}
+
+#[gpui_kit::test]
+fn source_newlines_obey_language_and_undo(cx: &mut TestAppContext) {
+    for (file, code, indent) in [
+        ("demo.cpp", "int main() {", "    "),
+        ("demo.c", "\tif (ready) {", "\t\t"),
+        ("demo.py", "def main():", "    "),
+        ("demo.json", "  \"names\": [", "    "),
+        ("demo.json", "\"literal {\": \"{\"", ""),
+        ("demo.py", "# comment:", ""),
+        ("demo.cpp", "// test {", ""),
+        ("demo.txt", "  regular {", ""),
+    ] {
+        with_editor(cx, source(file, code), |window, cx, text| {
+            window.press("end", cx);
+            window.press("enter", cx);
+            assert_eq!(
+                text.read(cx).value().as_ref(),
+                format!("{code}\n{indent}"),
+                "{file}"
+            );
+            window.press("ctrl-z", cx);
+            assert_eq!(text.read(cx).value().as_ref(), code);
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn source_shows_gutter(cx: &mut TestAppContext) {
+    with_editor(cx, source("demo.cpp", "// hello\nint x;"), |_, cx, text| {
+        assert!(text.read(cx).line_number_width() > px(0.));
+    });
+}
+
+#[gpui_kit::test]
+fn switching_syntax_or_saving_a_copy_keeps_history(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let copy = dir.path().join("副本.json");
+    let h = Harness::new(cx, source("foo.h", "42"));
+    let language = |cx: &TestAppContext| {
+        h.editor
+            .read_with(cx, |e, cx| e.text.read(cx).language_name())
+    };
+    assert_eq!(language(cx).as_ref(), "c");
+    h.update(cx, |window, cx| {
+        h.editor.update(cx, |e, cx| {
+            e.set_language(Language::detect(Some(Path::new("test.cpp"))), window, cx);
+        });
+    });
+    assert_eq!(language(cx).as_ref(), "cpp");
+    assert_eq!(h.title(cx), "foo.h");
+    h.press(cx, "1");
+    h.press(cx, "ctrl-shift-s");
+    cx.simulate_new_path_selection(|_| None);
+    cx.run_until_parked();
+    assert_eq!(language(cx).as_ref(), "cpp");
+    h.press(cx, "ctrl-shift-s");
+    cx.simulate_new_path_selection(|_| Some(dir.path().join("invalid/demo.py")));
+    cx.run_until_parked();
+    cx.simulate_prompt_answer("确定");
+    cx.run_until_parked();
+    assert_eq!(language(cx).as_ref(), "cpp");
+    assert_eq!(h.title(cx), "foo.h *");
+    h.press(cx, "ctrl-shift-s");
+    cx.simulate_new_path_selection(|_| Some(copy.clone()));
+    cx.run_until_parked();
+    assert_eq!(language(cx).as_ref(), "json");
+    assert_eq!(std::fs::read_to_string(copy).unwrap(), "142");
+    h.press(cx, "ctrl-z");
+    assert_eq!(h.value(cx), "42");
+    assert_eq!(h.title(cx), "副本.json *");
+}
+
+#[gpui_kit::test]
+fn partial_edits_preserve_unrelated_bytes(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    for (file, before) in [
+        ("single.json", "{ \"name\": \"中文\", \"count\": 1 }"),
+        ("partial.json", "{\n  \"count\": ["),
+        ("note.md", "# 标题  \r\n\r\n* todo  \r\n"),
+        ("test.cpp", "\u{feff}// demo\r\n\treturn 1;\r\n"),
+    ] {
+        let path = dir.path().join(file);
+        fs::write(&path, before).unwrap();
+        let h = Harness::new(cx, crate::document::load(&path).unwrap());
+        h.press(cx, "end");
+        h.press(cx, "space");
+        h.press(cx, "ctrl-s");
+        let mut expected = before.to_string();
+        expected.insert(before.find(['\r', '\n']).unwrap_or(before.len()), ' ');
+        assert_eq!(fs::read(&path).unwrap(), expected.as_bytes(), "{file}");
+    }
 }

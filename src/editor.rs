@@ -1,11 +1,14 @@
-use crate::document::{Document, Endings};
+use crate::{
+    document::{Document, Endings},
+    language::{self, Language, PLAIN},
+};
 use gpui_kit::{
     App, Context, Entity, KeyBinding, PromptButton, PromptLevel, SharedString, Window,
     assets::IconName,
     component::{
         ActiveTheme, Icon, Sizable, TitleBar,
         button::{Button, ButtonVariants},
-        input::{InputEvent, Rope, Textarea, TextareaState},
+        input::{Editor as CodeEditor, EditorState, Enter, InputEvent, Rope, RopeExt},
     },
     div,
     prelude::*,
@@ -16,6 +19,7 @@ use std::path::Path;
 gpui_kit::actions!(nodepad, [Save, SaveAs]);
 
 pub fn init(cx: &mut App) {
+    language::register_grammars();
     cx.bind_keys([
         KeyBinding::new("ctrl-s", Save, None),
         KeyBinding::new("ctrl-shift-s", SaveAs, None),
@@ -78,15 +82,23 @@ enum Activity {
 
 pub struct Editor {
     document: Document,
-    text: Entity<TextareaState>,
+    text: Entity<EditorState>,
+    language: Language,
     dirty: bool,
     activity: Activity,
 }
 
 impl Editor {
     fn new(document: Document, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let language = Language::detect(document.path.as_deref());
         let text = cx.new(|cx| {
-            let state = TextareaState::new(window, cx).default_value(document.text.clone());
+            let state = EditorState::new(window, cx)
+                .language(language.id)
+                .tab_size(language.tab_size(false))
+                .auto_close(false)
+                .smart_indent(language != PLAIN)
+                .folding(false)
+                .default_value(document.text.clone());
             state.focus(window, cx);
             state
         });
@@ -107,11 +119,47 @@ impl Editor {
         let mut editor = Self {
             document,
             text,
+            language,
             dirty: false,
             activity: Activity::Idle,
         };
         editor.refresh(window, cx);
         editor
+    }
+
+    fn set_language(&mut self, language: Language, window: &mut Window, cx: &mut Context<Self>) {
+        if self.language == language {
+            return;
+        }
+        self.language = language;
+        self.text.update(cx, |text, cx| {
+            text.set_highlighter(language.id, cx);
+            text.set_tab_size(language.tab_size(false), cx);
+            text.set_smart_indent(language != PLAIN, window, cx);
+        });
+        cx.notify();
+    }
+
+    // Use the current line's indentation convention for the next level.
+    fn before_enter(&mut self, action: &Enter, window: &mut Window, cx: &mut Context<Self>) {
+        if action.secondary || self.document.format.read_only() {
+            return;
+        }
+        if self.language == PLAIN {
+            self.text
+                .update(cx, |text, cx| text.replace("\n", window, cx));
+            cx.stop_propagation();
+            return;
+        }
+        let state = self.text.read(cx);
+        let rope = state.text();
+        let line = rope.slice_line(rope.offset_to_point(state.cursor()).row);
+        let mut indent = line.chars().take_while(|c| *c == ' ' || *c == '\t');
+        let hard_tabs = indent.next() == Some('\t') && indent.all(|c| c == '\t');
+        let size = self.language.tab_size(hard_tabs);
+        if state.indent_tab_size().hard_tabs != size.hard_tabs {
+            self.text.update(cx, |text, cx| text.set_tab_size(size, cx));
+        }
     }
 
     fn name(&self) -> Option<&str> {
@@ -245,7 +293,15 @@ impl Editor {
                 let activity = std::mem::replace(&mut editor.activity, Activity::Idle);
                 match result {
                     Ok(Some(saved)) => {
+                        let changed_path = editor.document.path != saved.path;
                         editor.document = saved;
+                        if changed_path {
+                            editor.set_language(
+                                Language::detect(editor.document.path.as_deref()),
+                                window,
+                                cx,
+                            );
+                        }
                         // Serialize writes to the newly committed path, including after Save As.
                         if let Activity::Saving { next: Some(next) } = activity
                             && next != editor.document.text
@@ -350,16 +406,21 @@ impl Render for Editor {
                     ),
             )
             .child(
-                div().flex_1().min_h_0().px_5().py_4().child(
-                    Textarea::new(&self.text)
-                        .aria_label("正文")
-                        .w_full()
-                        .h(relative(1.))
-                        .appearance(false)
-                        .bordered(false)
-                        .readonly(format.read_only())
-                        .text_size(px(16.)),
-                ),
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .capture_action(cx.listener(Self::before_enter))
+                    .child(
+                        CodeEditor::new(&self.text)
+                            .aria_label("正文")
+                            .w_full()
+                            .h(relative(1.))
+                            .appearance(false)
+                            .bordered(false)
+                            .readonly(format.read_only())
+                            .text_size(px(16.)),
+                    ),
             )
             .child(
                 div()
