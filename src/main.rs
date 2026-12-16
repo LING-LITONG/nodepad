@@ -1,16 +1,54 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod document;
+mod editor;
 
 use document::Document;
+use gpui_kit::{
+    AppContext, Bounds, WindowBounds, WindowOptions,
+    assets::Assets,
+    component::{Theme, TitleBar},
+    px, size,
+};
 use std::path::{Path, PathBuf};
 
-fn main() -> Result<(), String> {
+fn main() {
     let path = std::env::args_os().nth(1).map(PathBuf::from);
-    let (name, document) = open(path.as_deref())?;
-    println!(
-        "{name} (read-only: {})\n{}",
-        document.read_only, document.text
-    );
-    Ok(())
+    let initial = open(path.as_deref());
+    gpui_kit::application().with_assets(Assets).run(move |cx| {
+        gpui_kit::init(cx);
+        gpui_kit::component::set_locale("zh-CN");
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
+
+        let bounds = Bounds::centered(None, size(px(840.), px(560.)), cx);
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_min_size: Some(size(px(360.), px(220.))),
+            ..TitleBar::window_options()
+        };
+        let opening = gpui_kit::open_window(options, cx, move |window, cx| {
+            Theme::sync_system_appearance(Some(window), cx);
+            window
+                .observe_window_appearance(|window, cx| {
+                    Theme::sync_system_appearance(Some(window), cx);
+                })
+                .detach();
+            cx.new(|cx| editor::Page::new(initial, window, cx))
+        });
+        cx.spawn(async move |cx| match opening.await {
+            Ok(_) => cx.update(|cx| cx.activate(true)),
+            Err(error) => {
+                eprintln!("无法打开 Nodepad 窗口：{error}");
+                cx.update(|cx| cx.quit());
+            }
+        })
+        .detach();
+    });
 }
 
 fn open(path: Option<&Path>) -> Result<(String, Document), String> {

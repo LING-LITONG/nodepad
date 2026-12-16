@@ -1,0 +1,29 @@
+name: Windows prototype
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    env:
+      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-msvc
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Rust for MSVC
+        run: rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal --no-self-update
+      - name: Test
+        run: cargo test --locked
+      - name: Build Windows x64
+        run: cargo build --release --locked
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nodepad-windows-x64-prototype
+          path: target/release/nodepad.exe
+          if-no-files-found: error
