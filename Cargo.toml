@@ -1,6 +1,6 @@
 [package]
 name = "nodepad"
-version = "0.6.1"
+version = "0.6.2"
 edition = "2024"
 
 [dependencies]
@@ -24,6 +24,7 @@ gpui-kit = { version = "1.0.0", features = [
     "tree-sitter-yaml",
 ] }
 tree-sitter = "0.27.3"
+unicode-ident = "1"
 tree-sitter-ini = "1.4"
 tree-sitter-powershell = "0.26.6"
 tree-sitter-xml = "0.7"

@@ -46,7 +46,9 @@ impl Editor {
         if let Some(row) = self.target_line(cx) {
             self.jump = None;
             self.current().text.update(cx, |state, cx| {
-                state.set_cursor_position(Position::new(row, 0), window, cx);
+                let target = Position::new(row, 0);
+                state.unfold_at(target, cx);
+                state.set_cursor_position(target, window, cx);
             });
             cx.notify();
         } else if let Some(input) = &self.jump {
@@ -218,7 +220,10 @@ impl Editor {
         let wide = window.viewport_size().width >= px(550.);
         let position = self.current().text.read(cx).cursor_position();
         let (line, column) = (position.line + 1, position.character + 1);
-        let location = if wide {
+        let cursors = self.current().text.read(cx).selections().len();
+        let location = if cursors > 1 {
+            self.ui.cursor_count(cursors)
+        } else if wide {
             self.ui.position(line, column)
         } else {
             format!("{line}:{column}")
