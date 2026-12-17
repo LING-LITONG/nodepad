@@ -78,7 +78,7 @@ fn status_controls_fit_without_overlap_across_widths_and_locales(cx: &mut TestAp
     let h = Harness::new(cx, Document::default());
     h.type_text(cx, "中文");
     for locale in ["简体中文", "English"] {
-        h.menu(cx, "ui-language", locale);
+        h.change_language(cx, locale);
         for width in [840., 550., 549., 360., 840.] {
             h.resize(cx, width, 220.);
             h.update(cx, |window, _| {
@@ -109,7 +109,7 @@ fn compact_save_icons_still_write_to_the_requested_paths(cx: &mut TestAppContext
     let copy = tmp.path().join("b.txt");
     fs::write(&path, "old").unwrap();
     let h = Harness::new(cx, crate::document::load(&path).unwrap());
-    h.menu(cx, "ui-language", "English");
+    h.change_language(cx, "English");
     h.resize(cx, 360., 220.);
     h.press(cx, "x");
     h.click(cx, "save");
@@ -165,4 +165,31 @@ fn overflow_menu_reaches_offscreen_draft_after_resize(cx: &mut TestAppContext) {
     assert_eq!(h.value(cx), "firstx");
     h.press(cx, "ctrl-shift-tab");
     assert_eq!(h.value(cx), "last");
+}
+
+#[gpui_kit::test]
+fn minimum_window_can_reach_settings_and_switch_language(cx: &mut TestAppContext) {
+    let h = Harness::new(cx, Document::default());
+    h.resize(cx, 360., 220.);
+    h.open_settings(cx);
+    h.update(cx, |window, cx| {
+        window.render_frame(cx);
+        for id in [
+            "简体中文",
+            "English",
+            "close",
+            "settings-auto-close",
+            "settings-indent-guides",
+        ] {
+            let button = window.within("dialog").find(id);
+            assert!(button.visible(), "{id} {:?}", button.bounds());
+        }
+    });
+    h.click(cx, "English");
+    h.press(cx, "escape");
+    h.press(cx, "x");
+    assert_eq!(h.title(cx), "Untitled *");
+    assert_eq!(h.value(cx), "x");
+    h.change_language(cx, "简体中文");
+    assert_eq!(h.title(cx), "未命名 *");
 }

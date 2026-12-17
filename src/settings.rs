@@ -60,13 +60,41 @@ impl EditorSettings {
     }
 
     fn write(self, path: &Path) -> io::Result<()> {
-        write_preference(path, &serde_json::to_vec_pretty(&self)?)
+        // A newer build may store additional preferences in the same file.
+        let mut fields: serde_json::Map<String, serde_json::Value> = match fs::read(path) {
+            Ok(data) => serde_json::from_slice(&data).unwrap_or_default(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Default::default(),
+            Err(error) => return Err(error),
+        };
+        if let serde_json::Value::Object(current) = serde_json::to_value(self)? {
+            fields.extend(current);
+        }
+        write_preference(path, &serde_json::to_vec_pretty(&fields)?)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editing_preferences_preserve_other_settings_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("editor.json");
+        fs::write(
+            &path,
+            br#"{"appearance":{"theme":"dark"},"auto_close":true,"other":[1,2]}"#,
+        )
+        .unwrap();
+        let mut settings = EditorSettings::read(&path);
+        settings.auto_close = false;
+        settings.write(&path).unwrap();
+
+        let saved: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert_eq!(saved["auto_close"], false);
+        assert_eq!(saved["appearance"]["theme"], "dark");
+        assert_eq!(saved["other"], serde_json::json!([1, 2]));
+    }
 
     #[test]
     fn editor_preferences_round_trip_and_invalid_settings_restore_defaults() {

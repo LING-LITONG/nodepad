@@ -9,6 +9,9 @@ impl Editor {
         if !self.tabs.iter().any(|tab| tab.is_dirty(cx)) {
             return true;
         }
+        if window.has_active_dialog(cx) {
+            window.close_dialog(cx);
+        }
         self.finish_close(Closing::Window(Vec::new()), window, cx);
         false
     }

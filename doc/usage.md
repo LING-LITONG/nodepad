@@ -1,6 +1,8 @@
-# Nodepad 0.6.2 使用说明
+# Nodepad 使用说明（0.6.2 基础上的设置页预览）
 
 ## 试用 Windows x64 版
+
+本次设置页预览程序在 UI 工作树的 `releases/ui/nodepad.exe`。原 0.6.2 试用包的语言菜单仍在标题栏。
 
 1. 解压 `releases/0.6.2/Nodepad-Windows-x64.zip`。双击 `nodepad.exe`，按 `Ctrl+O` 选择同目录的 `main.cpp`。也可以把文件拖到窗口或程序图标上。
 2. 按 `Ctrl+G`，输入 `12` 后回车。光标跳到第 12 行开头，可以直接编辑。试试把 `return 0;` 改成 `return 1;`。
@@ -8,9 +10,13 @@
 
 ## 切换界面语言
 
-默认使用简体中文。点击左上角“编辑”旁的 **简体中文**，选择 **English** 即时切换。点 **English → 简体中文** 可以切回。下次启动会沿用上次选择。
+默认使用简体中文。打开 **文件 → 设置…**，在“界面语言”下选择 **English**。切回中文时，打开 **File → Settings…**，选择 **简体中文**。窗口较矮时可以向下滚动文件菜单找到设置。
 
-To switch to English, open **简体中文** next to **编辑** in the top left and select **English**. To switch back, choose **English → 简体中文**.
+选择后立即生效，下次启动沿用。按 `Esc` 或点设置页右上角的 **×** 返回正文。设置页打开时会忽略拖入的文件。
+
+To switch to English, choose **文件 → 设置… → English**. To switch back, choose **File → Settings… → 简体中文**. Press `Esc` to return to your document.
+
+![Windows 预览版的设置页，使用 Wine 验证](images/2026-12-17-windows-settings.png)
 
 文件名、正文、选区、未保存的修改和撤销记录都会保留。右下角的“纯文本 / Plain Text”、C++、Python 等选项单独控制当前标签的语法高亮。系统文件选择器和部分错误详情跟随操作系统。
 
@@ -51,7 +57,7 @@ To switch to English, open **简体中文** next to **编辑** in the top left a
 - **匹配高亮**。把单个光标移到 `()`、`[]` 或 `{}` 旁，查看配对的两端。代码中的注释和普通字符串内的括号不参与配对。选中文字、代码不完整或大文件解析超时时，可能不显示高亮。
 - **缩进参考线**。行首的细竖线标出代码块的缩进层级。参考线和配对高亮都不会写入文件。
 
-在“编辑 / Edit”菜单底部可以分别切换 **自动补全括号和引号 / Auto-close Brackets and Quotes** 与 **显示缩进参考线 / Show Indent Guides**。两项默认开启，对已打开和之后打开的代码标签生效，关闭补全后仍能看到匹配高亮。设置保存在最近记录同目录的 `editor.json`，重启后沿用。
+在设置页的“代码编辑 / Code Editing”或“编辑 / Edit”菜单底部可以分别切换 **自动补全括号和引号 / Auto-close Brackets and Quotes** 与 **显示缩进参考线 / Show Indent Guides**。两项默认开启，对已打开和之后打开的代码标签生效，关闭补全后仍能看到匹配高亮。设置保存在最近记录同目录的 `editor.json`，重启后沿用。
 
 纯文本、Markdown 和 INI 保留普通输入方式。想在空白页写代码，可点底栏的“纯文本”选择语言。粘贴内容时不会自动补齐符号。选中文字后键入左括号，会用该字符替换选区。
 

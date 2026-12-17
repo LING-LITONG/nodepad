@@ -200,6 +200,8 @@ fn window_icons_are_available_offline() {
         SavePen,
         Lock,
         X,
+        Settings,
+        Close,
         Check,
         ChevronDown,
     ] {

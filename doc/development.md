@@ -80,7 +80,7 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 
 `src/i18n.rs` 管理界面语言和文案。静态文案在 `messages!` 中成对添加，包含参数的提示由方法格式化。应用和 GPUI 组件共用 `zh-CN` 或 `en`。启动和切换时调用 `gpui_kit::component::set_locale`，窗口刷新时沿用各标签的编辑组件。
 
-偏好保存在 `dirs::data_local_dir()` 下的 `Nodepad/locale`。只在切换时写入语言代码，通过同目录临时文件替换，独立于最近记录。用 `cargo test --locked i18n` 检查偏好读写，用 `cargo test --locked editor` 检查切换、撤销和英文保存冲突。测试不会改写用户的真实设置。
+偏好保存在 `dirs::data_local_dir()` 下的 `Nodepad/locale`。只在切换时写入语言代码，通过同目录临时文件替换，独立于最近记录。用 `cargo test --locked i18n` 检查偏好读写，用 `cargo test --locked editor::tests::locale` 检查设置页、撤销、英文保存冲突与错误后的焦点。用 `cargo test --locked minimum_window_can_reach_settings` 验证最小窗口。测试不会改写用户的真实设置。
 
 ## 窗口测试
 
@@ -134,11 +134,12 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 - `src/editor/save.rs` 处理保存快照、排队、另存路径冲突和保存后的关闭。`src/editor/external.rs` 处理外部变化、重新加载和保存冲突。
 - `src/recent.rs` 用 `dirs::data_local_dir()` 定位用户数据目录，以 JSON 路径数组存储最近记录。位置和清空操作见[使用说明](usage.md#打开和切换文件)。
 - `src/editor/lines.rs` 在正文获得焦点时处理行命令。按 UTF-8 字节偏移计算选区和相邻行，调用 GPUI 输入接口前转换为 UTF-16 偏移。将受影响的区域一次替换，保留撤销前的选区。行注释符号由 `src/language.rs` 按当前语法提供。
-- `src/settings.rs` 用 Serde 读写本地数据目录下的 `Nodepad/editor.json`。字段为 `auto_close` 和 `indent_guides`。编辑设置与界面语言共用临时文件替换逻辑。创建、重新加载及切换语法时按 `Language::is_code` 应用 GPUI 补全和参考线设置。
+- `src/settings.rs` 用 Serde 读写本地数据目录下的 `Nodepad/editor.json`。当前分支管理 `auto_close` 和 `indent_guides`，保存时保留有效 JSON 对象中的其他顶层字段。编辑设置与界面语言共用临时文件替换逻辑。创建、重新加载及切换语法时按 `Language::is_code` 应用 GPUI 补全和参考线设置。
 - `src/editor/multi.rs` 用 `unicode-ident` 的 XID_Continue 判断标识符边界。按 UTF-8 字节从 Rope 逐字扫描，复用 GPUI 多选区与撤销机制。独立的范围标记随编辑失效，避免修改查找会话。自动高亮限制文档大小和标记数量，主动选择超过 1,000 项时保留原选区，防止只改掉一部分匹配。
 - `src/editor/folds.rs` 用组件的语法折叠候选和显示映射处理当前块、全部折叠或展开。点击行号旁箭头后检查光标是否被隐藏。跳行与选词先展开目标所在的范围。桌面后端可能把 Shift 加方括号转换成大括号，两种事件都绑定到同一操作。
 - `src/editor/brackets.rs` 按标签缓存 Tree-sitter 语法树。通过 `InputEditsEvent` 更新字节与行列偏移，切换语法时丢弃缓存。仅当单光标靠近括号时才按需从 Rope 分块解析，复用组件注册的语法。解析进度回调以 5 毫秒为预算，超时后跳过当前版本的高亮，下次编辑后可重试。用 `RangeDecorationCollection` 标记同一语法节点的两个定界符，范围变化时才通知重绘。
 - `src/editor/indent.rs` 处理回车。JSON 单光标换行按字节扫描光标前的文本，不复制整份文件。双引号字符串中的括号与转义引号不参与层级计算。耗时随光标前的文本量增长，超大 JSON 尚未专项优化。
-- `src/editor/navigation.rs` 管理标题栏界面语言菜单、底栏语法菜单和行号跳转。
+- `src/editor/preferences.rs` 通过「文件 → 设置…」打开 GPUI 对话框。界面语言和代码编辑开关直接使用当前编辑器的偏好。测试通过 `Harness::change_language` 进入设置页，关闭按钮在 `window.within("dialog")` 范围内查找，避免点到 Windows 窗口控件。
+- `src/editor/navigation.rs` 管理底栏语法菜单和行号跳转。
 - `src/language.rs` 定义后缀、语法标识和缩进宽度。XML、INI、PowerShell 使用各自语法包的高亮查询，其余使用 GPUI Kit 的配置。
 - [窗口测试入口](../tests/ui/mod.rs)管理测试模块和公用的 `Harness`。模拟输入无法验证系统输入法的候选框位置。
