@@ -86,9 +86,11 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 
 [窗口用例](../tests/ui/mod.rs)从 `src/editor.rs` 的 `#[cfg(test)]` 入口加载，可以读取当前标签和选区。新增用例在 `tests/ui/` 下按功能分组，在 `mod.rs` 注册模块即可。基础单元测试保留在对应的源码模块。
 
-- `cargo test --locked editor::tests::` 运行所有窗口测试。按功能筛选时可以追加模块名，如 `cargo test --locked editor::tests::tabs::`。
+- `cargo test --locked editor::tests::` 运行所有窗口测试。若要排查执行顺序的影响，在末尾加 `-- --test-threads=1`。
+- `cargo test --locked editor::tests::search::` 只运行查找与替换用例。将 `search` 换成 `menus`、`buttons`、`focus`、`layout` 或 `tabs`，可分别检查文件菜单、保存和冲突按钮、焦点、窗口布局或标签操作。
 - `cargo test --locked -- --list` 核对发现的测试。窗口用例在二进制目标内部编译，不能用 `--test ui` 单独选择。
 - 测试窗口模拟鼠标和键盘，文件使用临时目录。系统文件框、输入法候选框、字体和图标的实际绘制仍需在桌面核对。
+- 用 `Harness::menu` 按弹出菜单中的可见文案点击选项。若长菜单打开时目标在可见区域外，先在可见项上滚动，再调用 `click_menu_item`。示例见[窄窗口标签列表](../tests/ui/layout.rs)。
 
 ## 代码编辑测试
 

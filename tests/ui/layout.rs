@@ -64,3 +64,105 @@ fn tabs_keep_selected_item_in_view_when_window_shrinks(cx: &mut TestAppContext) 
         );
     });
 }
+
+impl Harness {
+    fn resize(&self, cx: &mut TestAppContext, width: f32, height: f32) {
+        cx.simulate_window_resize(self.window, gpui_kit::size(px(width), px(height)));
+        cx.run_until_parked();
+        self.update(cx, |window, cx| window.render_frame(cx));
+    }
+}
+
+#[gpui_kit::test]
+fn status_controls_fit_without_overlap_across_widths_and_locales(cx: &mut TestAppContext) {
+    let h = Harness::new(cx, Document::default());
+    h.type_text(cx, "中文");
+    for locale in ["简体中文", "English"] {
+        h.menu(cx, "ui-language", locale);
+        for width in [840., 550., 549., 360., 840.] {
+            h.resize(cx, width, 220.);
+            h.update(cx, |window, _| {
+                let mut right = px(0.);
+                for id in ["save", "save-as", "location", "language"] {
+                    let button = window.find(id);
+                    let bounds = button.bounds();
+                    assert!(
+                        button.visible()
+                            && bounds.left() >= right
+                            && bounds.right() <= window.viewport_size().width
+                            && bounds.top() >= px(0.)
+                            && bounds.bottom() <= window.viewport_size().height,
+                        "{locale} {width} {id}: {bounds:?} after {right:?}"
+                    );
+                    right = bounds.right();
+                }
+            });
+        }
+    }
+    assert_eq!(h.value(cx), "中文");
+}
+
+#[gpui_kit::test]
+fn compact_save_icons_still_write_to_the_requested_paths(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("a.txt");
+    let copy = tmp.path().join("b.txt");
+    fs::write(&path, "old").unwrap();
+    let h = Harness::new(cx, crate::document::load(&path).unwrap());
+    h.menu(cx, "ui-language", "English");
+    h.resize(cx, 360., 220.);
+    h.press(cx, "x");
+    h.click(cx, "save");
+    assert_eq!(fs::read(&path).unwrap(), b"xold");
+    h.press(cx, "y");
+    h.click(cx, "save-as");
+    cx.simulate_new_path_selection(|_| Some(copy.clone()));
+    cx.run_until_parked();
+    assert_eq!(h.title(cx), "b.txt");
+    assert_eq!(fs::read(path).unwrap(), b"xold");
+    assert_eq!(fs::read(copy).unwrap(), b"xyold");
+}
+
+#[gpui_kit::test]
+fn compact_cancel_jump_returns_to_original_selection(cx: &mut TestAppContext) {
+    let h = Harness::new(cx, source("draft.txt", "abc\ndef"));
+    h.resize(cx, 360., 220.);
+    h.press(cx, "shift-right");
+    h.click(cx, "location");
+    h.press(cx, "2");
+    h.click(cx, "cancel-jump");
+    h.press(cx, "x");
+    assert_eq!(h.value(cx), "xbc\ndef");
+}
+
+#[gpui_kit::test]
+fn overflow_menu_reaches_offscreen_draft_after_resize(cx: &mut TestAppContext) {
+    let h = Harness::new(cx, Document::default());
+    h.type_text(cx, "first");
+    for _ in 0..10 {
+        h.click(cx, "new-tab");
+    }
+    h.type_text(cx, "last");
+    h.resize(cx, 360., 220.);
+    // The list opens scrolled to the checked (last) tab. Wheel over that
+    // visible row before clicking the first one, as a user would.
+    let last = h.title(cx);
+    h.click(cx, "list-tabs");
+    h.update(cx, |window, cx| {
+        window.render_frame(cx);
+        let mut menu = window.within("popup-menu");
+        assert!(!menu.find_by_label("未命名 *").visible());
+        let selected = menu.find_by_label(&last);
+        menu.scroll(
+            selected.path().last().unwrap().clone(),
+            gpui_kit::ScrollDelta::Lines(gpui_kit::point(0., 20.)),
+            cx,
+        );
+    });
+    h.click_menu_item(cx, "未命名 *");
+    assert_eq!(h.value(cx), "first");
+    h.press(cx, "x");
+    assert_eq!(h.value(cx), "firstx");
+    h.press(cx, "ctrl-shift-tab");
+    assert_eq!(h.value(cx), "last");
+}

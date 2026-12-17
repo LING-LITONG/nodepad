@@ -3,16 +3,20 @@ use super::*;
 use gpui_kit::{AnyWindowHandle, App, Focusable, TestAppContext, base::Root, test::TestWindowExt};
 use std::fs;
 
+mod buttons;
 mod close;
 mod external;
 mod files;
+mod focus;
 mod input;
 mod layout;
 mod lines;
 mod locale;
+mod menus;
 mod navigation;
 mod pairs;
 mod save;
+mod search;
 mod syntax;
 mod tabs;
 
@@ -49,6 +53,28 @@ impl Harness {
 
     fn press(&self, cx: &mut TestAppContext, key: &str) {
         self.update(cx, |window, cx| window.press(key, cx));
+    }
+
+    fn click(&self, cx: &mut TestAppContext, id: &'static str) {
+        self.update(cx, |window, cx| window.click(id, cx));
+    }
+
+    fn menu(&self, cx: &mut TestAppContext, button: &'static str, label: &str) {
+        self.click(cx, button);
+        self.click_menu_item(cx, label);
+    }
+
+    fn click_menu_item(&self, cx: &mut TestAppContext, label: &str) {
+        self.update(cx, |window, cx| {
+            window.render_frame(cx);
+            let mut popup = window.within("popup-menu");
+            let item = popup.find_by_label(label);
+            assert!(
+                item.visible(),
+                "menu item {label:?} is outside the viewport"
+            );
+            popup.click(item.path().last().unwrap().clone(), cx);
+        });
     }
 
     fn type_text(&self, cx: &mut TestAppContext, value: &str) {
