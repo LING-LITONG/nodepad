@@ -32,6 +32,7 @@ impl Editor {
             tab.document.format.read_only() || state.is_composing() || state.selections().len() > 1;
         let no_comment = disabled || tab.language.line_comment().is_none();
         let ui = self.ui;
+        let settings = self.settings;
         Button::new("edit-menu")
             .ghost()
             .small()
@@ -41,7 +42,7 @@ impl Editor {
             .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, window, _| {
                 menu.action_context(focus.clone())
                     .scrollable(true)
-                    .min_w(px(248.))
+                    .min_w(px(260.))
                     .max_h(window.viewport_size().height - px(60.))
                     .menu_with_disabled(
                         ui.toggle_comment(),
@@ -60,6 +61,17 @@ impl Editor {
                     .separator()
                     .menu_with_disabled(ui.indent_lines(), Box::new(Indent), disabled)
                     .menu_with_disabled(ui.outdent_lines(), Box::new(Outdent), disabled)
+                    .separator()
+                    .menu_with_check(
+                        ui.auto_close(),
+                        settings.auto_close,
+                        Box::new(ToggleAutoClose),
+                    )
+                    .menu_with_check(
+                        ui.indent_guides(),
+                        settings.indent_guides,
+                        Box::new(ToggleIndentGuides),
+                    )
             })
     }
 

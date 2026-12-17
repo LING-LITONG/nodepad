@@ -1,11 +1,9 @@
 //! Application strings. UI language is independent of each buffer's syntax.
 use crate::document::FileProblem;
 use std::{
-    fs,
-    io::{self, Write},
+    fs, io,
     path::{Path, PathBuf},
 };
-use tempfile::NamedTempFile;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum UiLanguage {
@@ -36,6 +34,9 @@ messages! {
     window_failed: "无法打开 Nodepad 窗口。", "Could not open the Nodepad window.";
     file: "文件", "File";
     edit: "编辑", "Edit";
+    auto_close: "自动补全括号和引号", "Auto-close Brackets and Quotes";
+    indent_guides: "显示缩进参考线", "Show Indent Guides";
+    settings_failed: "未能保存编辑设置，本次有效。", "Editor settings not saved";
     toggle_comment: "切换行注释", "Toggle Line Comment";
     move_up: "上移行", "Move Line Up";
     move_down: "下移行", "Move Line Down";
@@ -126,14 +127,7 @@ impl UiLanguage {
     }
 
     fn write(self, path: &Path) -> io::Result<()> {
-        let dir = path
-            .parent()
-            .expect("language preference has a parent directory");
-        fs::create_dir_all(dir)?;
-        let mut tmp = NamedTempFile::new_in(dir)?;
-        tmp.write_all(self.code().as_bytes())?;
-        tmp.persist(path)?;
-        Ok(())
+        crate::settings::write_preference(path, self.code().as_bytes())
     }
 
     pub fn file_problem(self, problem: &FileProblem) -> &'static str {

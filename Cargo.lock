@@ -4484,13 +4484,15 @@ dependencies = [
 
 [[package]]
 name = "nodepad"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "dirs 6.0.0",
  "gpui-kit",
+ "serde",
  "serde_json",
  "sha2",
  "tempfile",
+ "tree-sitter",
  "tree-sitter-ini",
  "tree-sitter-powershell",
  "tree-sitter-xml",

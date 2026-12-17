@@ -3,6 +3,7 @@ use crate::{
     document::{Document, Endings, Version},
     i18n::UiLanguage,
     language::{self, Language, PLAIN},
+    settings::EditorSettings,
 };
 use gpui_kit::{
     App, Context, Entity, KeyBinding, PromptButton, PromptLevel, SharedString, Window,
@@ -21,6 +22,7 @@ use gpui_kit::{
 };
 use std::path::{Path, PathBuf};
 
+mod brackets;
 mod close;
 mod external;
 mod files;
@@ -42,7 +44,9 @@ gpui_kit::actions!(
         OpenFile,
         NextTab,
         PreviousTab,
-        CloseTab
+        CloseTab,
+        ToggleAutoClose,
+        ToggleIndentGuides
     ]
 );
 
@@ -89,6 +93,7 @@ struct Buffer {
     document: Document,
     text: Entity<EditorState>,
     language: Language,
+    brackets: brackets::BracketMatch,
     dirty: bool,
     external: Option<Version>,
     dismissed: Option<Version>,
@@ -102,21 +107,41 @@ pub struct Editor {
     recent: crate::recent::RecentFiles,
     dragging: Option<gpui_kit::ExternalPaths>,
     ui: UiLanguage,
+    settings: EditorSettings,
     startup_error: Option<OpenError>,
     code_font: SharedString,
     jump: Option<Entity<InputState>>,
     activity: Activity,
 }
 
+impl EditorSettings {
+    fn apply(
+        self,
+        state: &mut EditorState,
+        language: Language,
+        window: &mut Window,
+        cx: &mut Context<EditorState>,
+    ) {
+        state.set_auto_close(self.auto_close && language.is_code(), window, cx);
+        state.set_indent_guides(self.indent_guides && language.is_code(), window, cx);
+    }
+}
+
 impl Buffer {
-    fn new(document: Document, window: &mut Window, cx: &mut Context<Editor>) -> Self {
+    fn new(
+        document: Document,
+        settings: EditorSettings,
+        window: &mut Window,
+        cx: &mut Context<Editor>,
+    ) -> Self {
         let language = Language::detect(document.path.as_deref());
         let text = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language(language.id)
                 .tab_size(language.tab_size(false))
-                .auto_close(false)
-                .smart_indent(language.smart_indent())
+                .auto_close(settings.auto_close && language.is_code())
+                .indent_guides(settings.indent_guides && language.is_code())
+                .smart_indent(language.is_code())
                 .folding(false)
                 .default_value(document.text.clone())
         });
@@ -146,6 +171,7 @@ impl Buffer {
 
         Self {
             untitled: 1,
+            brackets: brackets::BracketMatch::new(&text, window, cx),
             document,
             text,
             language,
@@ -191,11 +217,13 @@ impl Editor {
         if let Some(path) = &document.path {
             recent.record(path);
         }
+        let settings = EditorSettings::load();
         let mut editor = Self {
+            settings,
             recent,
             dragging: None,
             placeholder: document.path.is_none() && document.text.is_empty(),
-            tabs: vec![Buffer::new(document, window, cx)],
+            tabs: vec![Buffer::new(document, settings, window, cx)],
             active: 0,
             tab_scroll: gpui_kit::ScrollHandle::new(),
             ui,
@@ -214,11 +242,25 @@ impl Editor {
             return;
         }
         self.tabs[self.active].language = language;
+        self.tabs[self.active].brackets.reset();
         self.current().text.update(cx, |text, cx| {
             text.set_highlighter(language.id, cx);
             text.set_tab_size(language.tab_size(false), cx);
-            text.set_smart_indent(language.smart_indent(), window, cx);
+            text.set_smart_indent(language.is_code(), window, cx);
+            self.settings.apply(text, language, window, cx);
         });
+        cx.notify();
+    }
+
+    fn apply_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for tab in &self.tabs {
+            tab.text.update(cx, |text, cx| {
+                self.settings.apply(text, tab.language, window, cx)
+            });
+        }
+        if let Err(err) = self.settings.persist() {
+            self.show_error(self.ui.settings_failed(), &err.to_string(), window, cx);
+        }
         cx.notify();
     }
 
@@ -311,6 +353,14 @@ impl Render for Editor {
                 }),
             )
             .on_drop(cx.listener(Self::drop_files))
+            .on_action(cx.listener(|editor, _: &ToggleAutoClose, window, cx| {
+                editor.settings.auto_close = !editor.settings.auto_close;
+                editor.apply_settings(window, cx);
+            }))
+            .on_action(cx.listener(|editor, _: &ToggleIndentGuides, window, cx| {
+                editor.settings.indent_guides = !editor.settings.indent_guides;
+                editor.apply_settings(window, cx);
+            }))
             .on_action(cx.listener(|editor, _: &NextTab, window, cx| {
                 editor.switch_to((editor.active + 1) % editor.tabs.len(), window, cx)
             }))

@@ -6,6 +6,7 @@ mod editor;
 mod i18n;
 mod language;
 mod recent;
+mod settings;
 
 use document::Document;
 use gpui_kit::{

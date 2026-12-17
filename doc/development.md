@@ -84,6 +84,9 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 
 ## 代码编辑测试
 
+- `cargo test --locked editor::tests::pairs` 验证光标、单次撤销、空对退格、换行、粘贴、模拟组字、只读、菜单、跨标签设置和匹配范围。实测时打开带中文的嵌套 C++ 文件，核对高亮和缩进线，再关闭补全，重启后确认输入左括号只添加一个字符。
+- `cargo test --locked editor_preferences` 在临时目录检查编辑设置的写入、缺项和损坏回退。默认两项开启，缺项保留其他有效设置。
+
 - `cargo test --locked editor::tests::lines` 用 GPUI 测试窗口执行按键和菜单操作。覆盖反选、中文、混合换行只读、组字保护、语法切换、保存和撤销。桌面验证时用带 BOM 的 CRLF 文件对比保存前后字节。
 
 - 运行 `cargo test --locked language` 检查扩展名、回退和 21 种语法的示例。每个语法样本都要求产生至少一个带颜色的片段。分别在窗口中检查 Markdown 代码块、HTML/XML 属性和 JSON 键值的配色。
@@ -119,6 +122,8 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 - `src/editor/save.rs` 处理保存快照、排队、另存路径冲突和保存后的关闭。`src/editor/external.rs` 处理外部变化、重新加载和保存冲突。
 - `src/recent.rs` 用 `dirs::data_local_dir()` 定位用户数据目录，以 JSON 路径数组存储最近记录。位置和清空操作见[使用说明](usage.md#打开和切换文件)。
 - `src/editor/lines.rs` 在正文获得焦点时处理行命令。按 UTF-8 字节偏移计算选区和相邻行，调用 GPUI 输入接口前转换为 UTF-16 偏移。将受影响的区域一次替换，保留撤销前的选区。行注释符号由 `src/language.rs` 按当前语法提供。
+- `src/settings.rs` 用 Serde 读写本地数据目录下的 `Nodepad/editor.json`。字段为 `auto_close` 和 `indent_guides`。编辑设置与界面语言共用临时文件替换逻辑。创建、重新加载及切换语法时按 `Language::is_code` 应用 GPUI 补全和参考线设置。
+- `src/editor/brackets.rs` 按标签缓存 Tree-sitter 语法树。通过 `InputEditsEvent` 更新字节与行列偏移，切换语法时丢弃缓存。仅当单光标靠近括号时才按需从 Rope 分块解析，复用组件注册的语法。解析进度回调以 5 毫秒为预算，超时后跳过当前版本的高亮，下次编辑后可重试。用 `RangeDecorationCollection` 标记同一语法节点的两个定界符，范围变化时才通知重绘。
 - `src/editor/indent.rs` 处理回车。JSON 单光标换行按字节扫描光标前的文本，不复制整份文件。双引号字符串中的括号与转义引号不参与层级计算。耗时随光标前的文本量增长，超大 JSON 尚未专项优化。
 - `src/editor/navigation.rs` 管理标题栏界面语言菜单、底栏语法菜单和行号跳转。
 - `src/language.rs` 定义后缀、语法标识和缩进宽度。XML、INI、PowerShell 使用各自语法包的高亮查询，其余使用 GPUI Kit 的配置。

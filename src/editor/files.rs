@@ -88,7 +88,9 @@ impl Editor {
             let _ = this.update_in(cx, |editor, window, cx| {
                 editor.activity = Activity::Idle;
                 for doc in documents {
-                    editor.tabs.push(Buffer::new(doc, window, cx));
+                    editor
+                        .tabs
+                        .push(Buffer::new(doc, editor.settings, window, cx));
                 }
                 if let Some(mut index) = opened.last().copied() {
                     editor.recent.record_many(
@@ -129,7 +131,7 @@ impl Editor {
                 editor.activity = Activity::Idle;
                 match result {
                     Ok(doc) if editor.current().text.read(cx).text() == &before => {
-                        editor.tabs[editor.active] = Buffer::new(doc, window, cx);
+                        editor.tabs[editor.active] = Buffer::new(doc, editor.settings, window, cx);
                         editor.switch_to(editor.active, window, cx);
                     }
                     Ok(_) => editor.show_error(

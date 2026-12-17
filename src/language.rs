@@ -59,7 +59,7 @@ impl Language {
         }
     }
 
-    pub fn smart_indent(self) -> bool {
+    pub fn is_code(self) -> bool {
         // Prose and section names can end in brackets without opening a block.
         !matches!(self.id, "text" | "markdown" | "ini")
     }

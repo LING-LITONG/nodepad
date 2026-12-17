@@ -3,6 +3,7 @@ use gpui_kit::{AnyWindowHandle, App, Focusable, TestAppContext, base::Root, test
 use std::fs;
 
 mod lines;
+mod pairs;
 
 struct Harness {
     window: AnyWindowHandle,

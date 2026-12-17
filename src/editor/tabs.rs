@@ -56,7 +56,7 @@ impl Editor {
         if !matches!(self.activity, Activity::Idle) {
             return;
         }
-        let mut tab = Buffer::new(Document::default(), window, cx);
+        let mut tab = Buffer::new(Document::default(), self.settings, window, cx);
         tab.untitled = self
             .tabs
             .iter()
@@ -73,7 +73,8 @@ impl Editor {
     pub(super) fn remove_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.tabs.remove(index);
         if self.tabs.is_empty() {
-            self.tabs.push(Buffer::new(Document::default(), window, cx));
+            self.tabs
+                .push(Buffer::new(Document::default(), self.settings, window, cx));
             self.placeholder = true;
         }
         let next = if index < self.active {
