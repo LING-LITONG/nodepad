@@ -15,21 +15,16 @@ mod toolbar;
 mod tree;
 
 pub(super) fn accent(cx: &App) -> Hsla {
-    rgb(if cx.theme().is_dark() {
-        0x5cd5c2
-    } else {
-        0x008978
-    })
-    .into()
+    cx.theme().caret
 }
 
 pub(super) fn surface(cx: &App) -> Hsla {
-    rgb(if cx.theme().is_dark() {
-        0x252932
+    let theme = cx.theme();
+    if theme.is_dark() {
+        theme.title_bar
     } else {
-        0xf2f4f7
-    })
-    .into()
+        theme.muted
+    }
 }
 
 pub(super) fn divider(cx: &App) -> gpui_kit::Div {
@@ -135,7 +130,11 @@ impl Editor {
     }
 
     pub(super) fn gutter(&self, cx: &App) -> GutterStyle {
-        let dark = cx.theme().is_dark();
+        let line_number = if cx.theme().is_dark() {
+            rgb(0x96a3b5).into()
+        } else {
+            cx.theme().muted_foreground
+        };
         GutterStyle::default()
             .with_gap(px(if self.settings.layout.hide_numbers {
                 0.
@@ -143,7 +142,7 @@ impl Editor {
                 18.
             }))
             .with_line_number_font_size(px(self.settings.appearance.font_size as f32 * 0.9))
-            .with_line_number_color(rgb(if dark { 0x96a3b5 } else { 0x687c92 }).into())
+            .with_line_number_color(line_number)
             .with_active_line_number_color(accent(cx))
     }
 

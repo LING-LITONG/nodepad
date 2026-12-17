@@ -71,7 +71,7 @@ impl BracketMatch {
                     .map(|range| {
                         RangeDecoration::new(range)
                             .with_style(RangeDecorationStyle::Fill)
-                            .with_color(gpui_kit::rgb(0x3197ed).opacity(0.32).into())
+                            .with_color(gpui_kit::rgb(0x638d82).opacity(0.35).into())
                     })
                     .collect(),
                 cx,

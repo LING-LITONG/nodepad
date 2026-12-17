@@ -21,7 +21,7 @@ fn language_choices(
 ) -> RadioGroup {
     let compact = window.viewport_size().height < px(COMPACT_HEIGHT);
     let show_mark = !compact && window.viewport_size().width >= px(NARROW_WIDTH);
-    let blue = accent(cx);
+    let accent = accent(cx);
     let theme = cx.theme();
     let choices = UiLanguage::ALL
         .into_iter()
@@ -30,7 +30,7 @@ fn language_choices(
             let selected = ui == language;
             let handle = editor.downgrade();
             let mark_color = if selected {
-                blue
+                accent
             } else {
                 theme.muted_foreground
             };
@@ -55,12 +55,12 @@ fn language_choices(
                 .when(!selected, |option| option.hover(|s| s.bg(theme.muted)))
                 .when(selected, |option| {
                     option
-                        .bg(blue.opacity(0.08))
-                        .border_color(blue)
-                        .text_color(blue)
+                        .bg(accent.opacity(0.08))
+                        .border_color(accent)
+                        .text_color(accent)
                         .font_semibold()
                 })
-                .focus_visible(|s| s.bg(blue.opacity(0.16)).border_color(blue))
+                .focus_visible(|s| s.bg(accent.opacity(0.16)).border_color(accent))
                 .when(show_mark, |option| {
                     option.child(
                         div()
@@ -118,7 +118,7 @@ fn preference_row(
         window,
         cx,
     );
-    let blue = accent(cx);
+    let accent = accent(cx);
     let theme = cx.theme();
     Switch::new(id)
         .accessibility_label(label)
@@ -134,7 +134,7 @@ fn preference_row(
         .hover(|s| s.bg(theme.muted))
         .border_1()
         .border_color(theme.transparent)
-        .focus_visible(|s| s.bg(blue.opacity(0.09)).border_color(blue))
+        .focus_visible(|s| s.bg(accent.opacity(0.09)).border_color(accent))
         .when(!narrow, |row| {
             row.child(Icon::new(icon).size_4().text_color(theme.muted_foreground))
         })
@@ -149,7 +149,7 @@ fn preference_row(
                 .p(px(2.))
                 .w(px(36.))
                 .h(px(20.))
-                .bg(if checked { blue } else { theme.switch })
+                .bg(if checked { accent } else { theme.switch })
                 .child(
                     div()
                         .ml(offset)

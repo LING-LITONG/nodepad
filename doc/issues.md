@@ -273,3 +273,5 @@ Windows x64 MSVC 目标在 Wine 9 的 GPUI 模拟窗口中使用 English、紧�
 **待验收** · 基于 `3f7d45e` 的界面预览版已修复，Windows 实机待验收
 
 在 Linux X11 的 JavaScript 示例中选中一个 `const`，实际选区和其他同词提示都呈黄色，难以判断输入后哪些文字会变化。改为暖黄色表示实际选区、浅蓝色表示同词提示。Linux X11 和 Wine 12.0-rc2 复查不同位置的同词显示，Linux 上按 Ctrl+D 追加选区，输入后一次撤销恢复原文。
+
+2026-12-17 暖灰白主题复测。浅色选区改为浅琥珀色，同词提示为灰蓝色。Linux X11 与 Wine 12.0-rc2 检查 JavaScript 中的 `const`。Linux 连按两次 Ctrl+D，输入并保存后仅前两处改变，撤销并保存后还原。

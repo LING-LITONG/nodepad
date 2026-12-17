@@ -77,6 +77,44 @@ fn appearance_panel_updates_theme_and_palette_preserving_edits(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
+fn light_theme_keeps_a_warm_page_across_palette_and_mode_changes(cx: &mut TestAppContext) {
+    let h = Harness::new(cx, source("demo.js", "const value = 1;"));
+    h.press(cx, "ctrl-,");
+    h.click(cx, "theme-light");
+    let paper = h.editor.read_with(cx, |_, cx| cx.theme().background);
+    for palette in ["palette-classic", "palette-lagoon", "palette-dusk"] {
+        h.click(cx, "theme-dark");
+        h.click(cx, palette);
+        h.editor.read_with(cx, |_, cx| {
+            assert!(cx.theme().background.l < 0.5);
+            assert!(cx.theme().foreground.l > 0.5);
+        });
+        h.click(cx, "theme-light");
+        h.editor.read_with(cx, |_, cx| {
+            let theme = cx.theme();
+            let style = &theme.highlight_theme.style;
+            assert_eq!(theme.background, paper);
+            assert_eq!(style.editor_background, Some(paper));
+            assert_eq!(style.editor_foreground, Some(theme.foreground));
+            let bar = crate::editor::chrome::surface(cx);
+            assert!(bar.l < paper.l && paper.l > 0.95);
+            for color in [
+                paper,
+                bar,
+                theme.title_bar,
+                style.editor_active_line.unwrap(),
+                style.editor_gutter_background.unwrap(),
+            ] {
+                let rgb = color.to_rgb();
+                assert!(rgb.r > rgb.g && rgb.g > rgb.b && rgb.r - rgb.b < 0.08);
+            }
+            assert_eq!(crate::editor::chrome::accent(cx), theme.caret);
+            assert!(theme.foreground.l < 0.3);
+        });
+    }
+}
+
+#[gpui_kit::test]
 fn word_wrap_changes_layout_without_inserting_newlines(cx: &mut TestAppContext) {
     let line = "word ".repeat(90);
     let h = Harness::new(cx, source("long.py", &line));

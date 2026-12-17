@@ -103,7 +103,7 @@ impl WordHighlights {
             .map(|r| {
                 RangeDecoration::new(r)
                     .with_style(RangeDecorationStyle::Fill)
-                    .with_color(gpui_kit::rgb(0x4b94df).opacity(0.23).into())
+                    .with_color(gpui_kit::rgb(0x598d9a).opacity(0.26).into())
             })
             .collect();
         self.ranges.set(marks, cx);

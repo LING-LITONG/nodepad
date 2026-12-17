@@ -2,8 +2,9 @@
 use super::*;
 use crate::settings::{Appearance, ColorMode, DEFAULT_SIZE, Palette, SIZES};
 use gpui_kit::{
-    HitboxBehavior, ScrollDelta, ScrollEvent, canvas,
+    HitboxBehavior, Hsla, ScrollDelta, ScrollEvent, canvas,
     component::{Theme, ThemeMode, highlighter::ThemeStyle, input::TabSize},
+    rgb,
 };
 use std::sync::Arc;
 
@@ -18,6 +19,46 @@ pub(super) enum Zoom {
     Reset,
 }
 
+// Keep the active tab, editor and dialogs on the same paper. Switching
+// syntax palettes must not change the surrounding surfaces.
+fn apply_paper(theme: &mut Theme) {
+    let color = |hex| Hsla::from(rgb(hex));
+    let colors = &mut theme.colors;
+    colors.background = color(0xfcfaf5);
+    colors.foreground = color(0x393631);
+    colors.muted = color(0xf2efe8);
+    colors.muted_foreground = color(0x726b60);
+    colors.border = color(0xddd8ce);
+    colors.title_bar = color(0xebe7de);
+    colors.title_bar_border = colors.border;
+    colors.popover = colors.background;
+    colors.popover_foreground = colors.foreground;
+    colors.input = colors.border;
+    colors.caret = color(0x506b5d);
+    colors.selection = color(0xd3a253).opacity(0.43);
+    colors.accent = color(0xe4e9df);
+    colors.accent_foreground = colors.foreground;
+    colors.primary = colors.caret;
+    colors.primary_foreground = colors.background;
+    colors.primary_hover = color(0x455f52);
+    colors.primary_active = color(0x394f44);
+    colors.ring = colors.primary;
+    colors.button = colors.background;
+    colors.button_foreground = colors.foreground;
+    colors.button_hover = colors.muted;
+    colors.button_active = colors.title_bar;
+    colors.button_primary = colors.primary;
+    colors.button_primary_foreground = colors.primary_foreground;
+    colors.button_primary_hover = colors.primary_hover;
+    colors.button_primary_active = colors.primary_active;
+
+    let style = &mut Arc::make_mut(&mut theme.highlight_theme).style;
+    style.editor_background = Some(colors.background);
+    style.editor_foreground = Some(colors.foreground);
+    style.editor_gutter_background = Some(color(0xf7f4ec));
+    style.editor_active_line = Some(color(0xf1ede3));
+}
+
 impl Appearance {
     pub(super) fn apply_theme(&self, window: &mut Window, cx: &mut App) {
         let mode = match self.theme {
@@ -28,31 +69,32 @@ impl Appearance {
         // Restore the complete registered theme before applying syntax overrides.
         Theme::change(mode, Some(window), cx);
         let dark = mode.is_dark();
-        Theme::update(cx, |theme| {
-            let color = |light, night| {
-                gpui_kit::Hsla::from(gpui_kit::rgb(if dark { night } else { light }))
-            };
-            theme.colors.caret = color(0x008b79, 0x65d8c3);
-            theme.colors.title_bar = color(0xebeef1, 0x252932);
-            theme.colors.title_bar_border = color(0xdde1e6, 0x383e48);
-            theme.colors.selection = color(0xffcc63, 0xbb8518).opacity(0.43);
-            let style = &mut Arc::make_mut(&mut theme.highlight_theme).style;
-            style.editor_active_line = Some(color(0xe3f5f0, 0x1f3a3c));
-            style.editor_gutter_background = Some(color(0xf8f9fb, 0x20232a));
-        });
+        if dark {
+            Theme::update(cx, |theme| {
+                theme.colors.caret = rgb(0x65d8c3).into();
+                theme.colors.title_bar = rgb(0x252932).into();
+                theme.colors.title_bar_border = rgb(0x383e48).into();
+                theme.colors.selection = Hsla::from(rgb(0xbb8518)).opacity(0.43);
+                let style = &mut Arc::make_mut(&mut theme.highlight_theme).style;
+                style.editor_active_line = Some(rgb(0x1f3a3c).into());
+                style.editor_gutter_background = Some(rgb(0x20232a).into());
+            });
+        } else {
+            Theme::update(cx, apply_paper);
+        }
         let colors = match (self.palette, dark) {
             (Palette::Classic, true) => return,
             (Palette::Classic, false) => [
-                "#8100be", "#007d66", "#0050bc", "#b7440a", "#367341", "#184896",
+                "#904d3d", "#50663e", "#395f78", "#885322", "#726b60", "#705678",
             ],
             (Palette::Lagoon, false) => [
-                "#075eb5", "#007369", "#8040a0", "#a24011", "#586e7b", "#165f80",
+                "#395977", "#35665c", "#65547a", "#895035", "#626e70", "#41626e",
             ],
             (Palette::Lagoon, true) => [
                 "#83bcff", "#64debf", "#d8a7ff", "#ffb483", "#99aebc", "#7bd8fa",
             ],
             (Palette::Dusk, false) => [
-                "#9a315b", "#806000", "#6043aa", "#a04318", "#79636c", "#146d63",
+                "#85475d", "#74602e", "#63547c", "#914d36", "#756663", "#3f655f",
             ],
             (Palette::Dusk, true) => [
                 "#ff95b1", "#ffd479", "#c3a5ff", "#ffa078", "#bd9fac", "#77e1cd",
@@ -76,6 +118,18 @@ impl Appearance {
             syntax.comment_doc = Some(comment);
             syntax.type_ = Some(ty);
             syntax.property = Some(ty);
+            if !dark {
+                syntax.constructor = Some(function);
+                syntax.attribute = Some(ty);
+                syntax.variable_special = Some(keyword);
+                syntax.string_escape = Some(number);
+                syntax.string_regex = Some(string);
+                syntax.string_special = Some(keyword);
+                syntax.string_special_symbol = Some(keyword);
+                syntax.title = Some(function);
+                syntax.text_code_span = Some(ty);
+                syntax.text_literal = Some(ty);
+            }
         });
     }
 }

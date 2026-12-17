@@ -26,21 +26,21 @@ impl Buffer {
                     .justify_center()
                     .size_4()
                     .rounded(px(2.))
-                    .bg(rgb(if js { 0xffd426 } else { 0x2476c7 }))
-                    .text_color(rgb(if js { 0x2e2500 } else { 0xffffff }))
+                    .bg(rgb(if js { 0xdec381 } else { 0x466783 }))
+                    .text_color(rgb(if js { 0x44341d } else { 0xfcfaf5 }))
                     .text_size(px(10.))
                     .font_bold()
                     .child(if js { "JS" } else { "TS" })
                     .into_any_element();
             }
-            "html" | "xml" => ("<>", 0xdc5705, 0xffad63),
-            "json" => ("{}", 0x6837df, 0xb69bff),
-            "css" => ("#", 0x145ed8, 0x77b0ff),
-            "rust" => ("rs", 0xb44112, 0xff9664),
-            "cpp" => ("C+", 0x1467be, 0x83bbfa),
-            "python" => ("py", 0x256b9f, 0x7cbefa),
-            "c" => ("C", 0x1665be, 0x77b0ff),
-            "markdown" => ("M", 0x347697, 0x81c2e3),
+            "html" | "xml" => ("<>", 0x995a3c, 0xffad63),
+            "json" => ("{}", 0x76587a, 0xb69bff),
+            "css" => ("#", 0x486883, 0x77b0ff),
+            "rust" => ("rs", 0x934c34, 0xff9664),
+            "cpp" => ("C+", 0x3f6481, 0x83bbfa),
+            "python" => ("py", 0x486a78, 0x7cbefa),
+            "c" => ("C", 0x3f6481, 0x77b0ff),
+            "markdown" => ("M", 0x48686e, 0x81c2e3),
             _ => {
                 return Icon::new(if self.language == PLAIN {
                     IconName::FileText
