@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "light": {
+    "accent": "#625498",
+    "background": "#f7f6ff",
+    "syntax": {
+      "keyword": "#6c4482"
+    }
+  },
+  "dark": {
+    "background": "#242135"
+  }
+}

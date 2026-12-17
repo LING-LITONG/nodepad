@@ -23,6 +23,7 @@ mod save;
 mod search;
 mod syntax;
 mod tabs;
+mod themes;
 
 struct Harness {
     window: AnyWindowHandle,

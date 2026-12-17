@@ -1,12 +1,7 @@
 //! Window-wide presentation settings. Never rebuild a buffer to change its view.
 use super::*;
 use crate::settings::{Appearance, ColorMode, DEFAULT_SIZE, Palette, SIZES};
-use gpui_kit::{
-    HitboxBehavior, Hsla, ScrollDelta, ScrollEvent, canvas,
-    component::{Theme, ThemeMode, highlighter::ThemeStyle, input::TabSize},
-    rgb,
-};
-use std::sync::Arc;
+use gpui_kit::{HitboxBehavior, ScrollDelta, ScrollEvent, canvas, component::input::TabSize};
 
 mod endings;
 mod panel;
@@ -17,121 +12,6 @@ pub(super) enum Zoom {
     In,
     Out,
     Reset,
-}
-
-// Keep the active tab, editor and dialogs on the same paper. Switching
-// syntax palettes must not change the surrounding surfaces.
-fn apply_paper(theme: &mut Theme) {
-    let color = |hex| Hsla::from(rgb(hex));
-    let colors = &mut theme.colors;
-    colors.background = color(0xfcfaf5);
-    colors.foreground = color(0x393631);
-    colors.muted = color(0xf2efe8);
-    colors.muted_foreground = color(0x726b60);
-    colors.border = color(0xddd8ce);
-    colors.title_bar = color(0xebe7de);
-    colors.title_bar_border = colors.border;
-    colors.popover = colors.background;
-    colors.popover_foreground = colors.foreground;
-    colors.input = colors.border;
-    colors.caret = color(0x506b5d);
-    colors.selection = color(0xd3a253).opacity(0.43);
-    colors.accent = color(0xe4e9df);
-    colors.accent_foreground = colors.foreground;
-    colors.primary = colors.caret;
-    colors.primary_foreground = colors.background;
-    colors.primary_hover = color(0x455f52);
-    colors.primary_active = color(0x394f44);
-    colors.ring = colors.primary;
-    colors.button = colors.background;
-    colors.button_foreground = colors.foreground;
-    colors.button_hover = colors.muted;
-    colors.button_active = colors.title_bar;
-    colors.button_primary = colors.primary;
-    colors.button_primary_foreground = colors.primary_foreground;
-    colors.button_primary_hover = colors.primary_hover;
-    colors.button_primary_active = colors.primary_active;
-
-    let style = &mut Arc::make_mut(&mut theme.highlight_theme).style;
-    style.editor_background = Some(colors.background);
-    style.editor_foreground = Some(colors.foreground);
-    style.editor_gutter_background = Some(color(0xf7f4ec));
-    style.editor_active_line = Some(color(0xf1ede3));
-}
-
-impl Appearance {
-    pub(super) fn apply_theme(&self, window: &mut Window, cx: &mut App) {
-        let mode = match self.theme {
-            ColorMode::System => window.appearance().into(),
-            ColorMode::Light => ThemeMode::Light,
-            ColorMode::Dark => ThemeMode::Dark,
-        };
-        // Restore the complete registered theme before applying syntax overrides.
-        Theme::change(mode, Some(window), cx);
-        let dark = mode.is_dark();
-        if dark {
-            Theme::update(cx, |theme| {
-                theme.colors.caret = rgb(0x65d8c3).into();
-                theme.colors.title_bar = rgb(0x252932).into();
-                theme.colors.title_bar_border = rgb(0x383e48).into();
-                theme.colors.selection = Hsla::from(rgb(0xbb8518)).opacity(0.43);
-                let style = &mut Arc::make_mut(&mut theme.highlight_theme).style;
-                style.editor_active_line = Some(rgb(0x1f3a3c).into());
-                style.editor_gutter_background = Some(rgb(0x20232a).into());
-            });
-        } else {
-            Theme::update(cx, apply_paper);
-        }
-        let colors = match (self.palette, dark) {
-            (Palette::Classic, true) => return,
-            (Palette::Classic, false) => [
-                "#904d3d", "#50663e", "#395f78", "#885322", "#726b60", "#705678",
-            ],
-            (Palette::Lagoon, false) => [
-                "#395977", "#35665c", "#65547a", "#895035", "#626e70", "#41626e",
-            ],
-            (Palette::Lagoon, true) => [
-                "#83bcff", "#64debf", "#d8a7ff", "#ffb483", "#99aebc", "#7bd8fa",
-            ],
-            (Palette::Dusk, false) => [
-                "#85475d", "#74602e", "#63547c", "#914d36", "#756663", "#3f655f",
-            ],
-            (Palette::Dusk, true) => [
-                "#ff95b1", "#ffd479", "#c3a5ff", "#ffa078", "#bd9fac", "#77e1cd",
-            ],
-        };
-        let [keyword, string, function, number, comment, ty] = colors.map(|color| {
-            // ThemeStyle exposes its fields through the theme file format.
-            serde_json::from_value::<ThemeStyle>(serde_json::json!({"color":color}))
-                .expect("valid built-in syntax color")
-        });
-        Theme::update(cx, |theme| {
-            let syntax = &mut Arc::make_mut(&mut theme.highlight_theme).style.syntax;
-            syntax.keyword = Some(keyword);
-            syntax.tag = Some(keyword);
-            syntax.string = Some(string);
-            syntax.function = Some(function);
-            syntax.number = Some(number);
-            syntax.boolean = Some(number);
-            syntax.constant = Some(number);
-            syntax.comment = Some(comment);
-            syntax.comment_doc = Some(comment);
-            syntax.type_ = Some(ty);
-            syntax.property = Some(ty);
-            if !dark {
-                syntax.constructor = Some(function);
-                syntax.attribute = Some(ty);
-                syntax.variable_special = Some(keyword);
-                syntax.string_escape = Some(number);
-                syntax.string_regex = Some(string);
-                syntax.string_special = Some(keyword);
-                syntax.string_special_symbol = Some(keyword);
-                syntax.title = Some(function);
-                syntax.text_code_span = Some(ty);
-                syntax.text_literal = Some(ty);
-            }
-        });
-    }
 }
 
 impl EditorSettings {
@@ -164,11 +44,11 @@ impl Editor {
         if *view == before {
             return;
         }
-        if view.theme != before.theme || view.palette != before.palette {
-            view.apply_theme(window, cx);
-        }
         if view.font != before.font {
             self.code_font = crate::code_font::select(view.font.as_deref(), cx);
+        }
+        if view.theme != before.theme || view.palette != before.palette {
+            self.refresh_theme(window, cx);
         }
         let view = &self.settings.appearance;
         if (view.tab_width, view.soft_wrap, view.show_spaces)

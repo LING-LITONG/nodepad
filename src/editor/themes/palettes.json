@@ -1,0 +1,38 @@
+{
+  "lagoon": {
+    "light": {
+      "keyword": "#395977",
+      "string": "#35665c",
+      "function": "#65547a",
+      "number": "#895035",
+      "comment": "#626e70",
+      "type": "#41626e"
+    },
+    "dark": {
+      "keyword": "#83bcff",
+      "string": "#64debf",
+      "function": "#d8a7ff",
+      "number": "#ffb483",
+      "comment": "#99aebc",
+      "type": "#7bd8fa"
+    }
+  },
+  "dusk": {
+    "light": {
+      "keyword": "#85475d",
+      "string": "#74602e",
+      "function": "#63547c",
+      "number": "#914d36",
+      "comment": "#756663",
+      "type": "#3f655f"
+    },
+    "dark": {
+      "keyword": "#ff95b1",
+      "string": "#ffd479",
+      "function": "#c3a5ff",
+      "number": "#ffa078",
+      "comment": "#bd9fac",
+      "type": "#77e1cd"
+    }
+  }
+}

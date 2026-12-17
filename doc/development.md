@@ -91,6 +91,26 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 - `Buffer::save_bom` 表示待保存的 BOM 选项，`Document::format` 记录上次读取或保存的格式。计算未保存状态和跳过重复保存时都比较两者。
 - 用 `cargo test --locked editor::tests::chrome` 检查[工具栏、文件树、编码、查找与窗口边界](../tests/ui/chrome.rs)，用 `cargo test --locked toolbar_and_layout` 检查视图偏好写回和缺省值。完整模式提供另存为图标，按钮测试先通过视图菜单进入完整模式。
 
+## 主题文件格式
+
+[纸张](../themes/paper.json)列出完整字段，[淡紫色示例](examples/Lilac.json)只修改部分颜色。文件使用 UTF-8，可带 BOM，大小上限 64 KiB。顶层需要数字 `"version": 1`，以及 `light` 或 `dark` 中至少一项覆盖。省略的颜色沿用纸张主题对应模式的值。拒绝未知字段、空覆盖、版本不匹配和无效颜色。
+
+| 字段 | 作用 |
+| --- | --- |
+| `background`、`foreground` | 正文和主界面底色与文字。两者须不透明且不同。 |
+| `title_bar`、`surface`、`border`、`muted_text` | 标题栏、非活动标签与状态栏、分隔线、辅助文字。 |
+| `accent`、`on_accent`、`hover` | 光标与活动标记、强调按钮文字、交互背景。 |
+| `gutter`、`line_number`、`active_line` | 行号区、行号文字、当前行。 |
+| `selection`、`word_match`、`bracket_match` | 编辑选区、同词提示、成对括号标记。建议用透明度保留文字可读性。 |
+| `icons` | 标签和文件树的文件类型颜色。 |
+| `syntax` | `keyword`、`string`、`function`、`number`、`comment`、`type` 六组语法色。 |
+
+颜色写作 `#RRGGBB` 或 `#RRGGBBAA`，最后两位为透明通道。导出写出包含当前语法覆盖的两种完整模式。导入、导出均用同目录临时文件并拒绝覆盖重名文件。内置主题由 `include_str!` 或 `include_bytes!` 嵌入，不依赖运行目录。增加内置方案时同步更新 `BUILTINS`、`builtin` 及中英文显示名。
+
+`editor.json` 的 `appearance.scheme` 存内置标识或本机主题目录下的 JSON 文件名。纸张省略此字段。明暗由 `appearance.theme` 决定，`appearance.palette` 的 `classic` 表示主题默认语法色。旧版无需迁移。自定义文件的导入和导出使用后台任务。打开下拉菜单时枚举名称，在启动、选择或重载时读取目标文件。主题在内存中同时保留明暗两份颜色，原文和已有标记范围在切换时复用。
+
+运行 `cargo test --locked -- themes theme_selection_round_trips` 检查[主题文件和加载逻辑](../src/editor/themes/library.rs)、[窗口交互](../tests/ui/themes.rs)及偏好兼容。桌面检查从外观面板导入、导出，重启后确认颜色与文件名。用 Linux inotify 的 `IN_OPEN` 监视已安装的文件，输入、滚动、缩放和切换明暗时不应打开它，显式重载应打开一次。
+
 ## 窗口测试
 
 [窗口用例](../tests/ui/mod.rs)从 `src/editor.rs` 的 `#[cfg(test)]` 入口加载，可以读取当前标签和选区。新增用例在 `tests/ui/` 下按功能分组，在 `mod.rs` 注册模块即可。基础单元测试保留在对应的源码模块。
@@ -148,8 +168,9 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 - `src/editor/save.rs` 处理保存快照、排队、另存路径冲突和保存后的关闭。`src/editor/external.rs` 处理外部变化、重新加载和保存冲突。
 - `src/recent.rs` 用 `dirs::data_local_dir()` 定位用户数据目录，以 JSON 路径数组存储最近记录。位置和清空操作见[使用说明](usage.md#打开和切换文件)。
 - `src/editor/lines.rs` 在正文获得焦点时处理行命令。按 UTF-8 字节偏移计算选区和相邻行，调用 GPUI 输入接口前转换为 UTF-16 偏移。将受影响的区域一次替换，保留撤销前的选区。行注释符号由 `src/language.rs` 按当前语法提供。
-- `src/settings.rs` 用 Serde 读写本地数据目录下的 `Nodepad/editor.json`。保留 `auto_close` 和 `indent_guides`，新增 `appearance`，包含 `theme`、`palette`、`font`、`font_size`、`tab_width`、`soft_wrap`、`show_spaces` 和 `show_endings`。宽度 0 表示按语法选择。外观段格式错误时单独恢复默认值。保存时保留有效 JSON 对象中的其他顶层字段。编辑设置与界面语言共用临时文件替换逻辑。创建、重新加载及切换语法时按 `Language::is_code` 应用 GPUI 补全和参考线设置。
-- `src/editor/appearance.rs` 管理主题、代码配色和跨标签显示设置。仅在系统模式响应系统外观通知。捕获正文内的 Ctrl 滚轮事件，避免缩放同时滚动。面板位于 `src/editor/appearance/panel.rs`，行尾绘制位于 `src/editor/appearance/endings.rs`，根据可见正文的物理行末坐标绘制折回箭头，跳过折叠区域。
+- `src/settings.rs` 用 Serde 读写本地数据目录下的 `Nodepad/editor.json`。保留 `auto_close` 和 `indent_guides`，新增 `appearance`，包含 `theme`、`palette`、可选的 `scheme`、`font`、`font_size`、`tab_width`、`soft_wrap`、`show_spaces` 和 `show_endings`。宽度 0 表示按语法选择。外观段格式错误时单独恢复默认值。保存时保留有效 JSON 对象中的其他顶层字段。编辑设置与界面语言共用临时文件替换逻辑。创建、重新加载及切换语法时按 `Language::is_code` 应用 GPUI 补全和参考线设置。
+- `src/editor/themes.rs` 将颜色应用到窗口、代码语法和标记。内置和自定义文件处理见[主题文件格式](#主题文件格式)。
+- `src/editor/appearance.rs` 管理跨标签显示设置。仅在系统模式响应系统外观通知。捕获正文内的 Ctrl 滚轮事件，避免缩放同时滚动。面板位于 `src/editor/appearance/panel.rs`，行尾绘制位于 `src/editor/appearance/endings.rs`，根据可见正文的物理行末坐标绘制折回箭头，跳过折叠区域。
 - `src/editor/multi.rs` 用 `unicode-ident` 的 XID_Continue 判断标识符边界。按 UTF-8 字节从 Rope 逐字扫描，复用 GPUI 多选区与撤销机制。独立的范围标记随编辑失效，避免修改查找会话。自动高亮限制文档大小和标记数量，主动选择超过 1,000 项时保留原选区，防止只改掉一部分匹配。
 - `src/editor/folds.rs` 用组件的语法折叠候选和显示映射处理当前块、全部折叠或展开。点击行号旁箭头后检查光标是否被隐藏。跳行与选词先展开目标所在的范围。桌面后端可能把 Shift 加方括号转换成大括号，两种事件都绑定到同一操作。
 - `src/editor/brackets.rs` 按标签缓存 Tree-sitter 语法树。通过 `InputEditsEvent` 更新字节与行列偏移，切换语法时丢弃缓存。仅当单光标靠近括号时才按需从 Rope 分块解析，复用组件注册的语法。解析进度回调以 5 毫秒为预算，超时后跳过当前版本的高亮，下次编辑后可重试。用 `RangeDecorationCollection` 标记同一语法节点的两个定界符，范围变化时才通知重绘。

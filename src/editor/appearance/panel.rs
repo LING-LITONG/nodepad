@@ -22,6 +22,82 @@ impl Editor {
             .on_click(cx.listener(|editor, _, window, cx| editor.toggle_appearance(window, cx)))
     }
 
+    fn scheme_button(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let ui = self.ui;
+        let handle = cx.weak_entity();
+        let selected = self
+            .settings
+            .appearance
+            .scheme
+            .as_deref()
+            .unwrap_or("paper")
+            .to_owned();
+        let colors = cx.global::<themes::Colors>();
+        let swatches = [
+            colors.accent,
+            colors.syntax.keyword,
+            colors.syntax.function,
+            colors.syntax.string,
+        ];
+        let label = ui.scheme_name(&selected).to_owned();
+        Button::new("scheme-menu")
+            .small()
+            .w_full()
+            .dropdown_caret(true)
+            .accessibility_label(label.clone())
+            .tooltip(label.clone())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .gap_1()
+                            .children(swatches.map(|c| div().size(px(9.)).rounded_full().bg(c))),
+                    )
+                    .child(div().min_w_0().truncate().child(label)),
+            )
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
+                let mut menu = menu
+                    .min_w(px(220.))
+                    .max_w(px(240.))
+                    .max_h(window.viewport_size().height - px(58.))
+                    .scrollable(true);
+                let custom = handle
+                    .read_with(cx, |editor, _| editor.themes.names())
+                    .unwrap_or_default();
+                let make_item = |name: String, label: String| {
+                    let handle = handle.clone();
+                    PopupMenuItem::new(label)
+                        .checked(name == selected)
+                        .on_click(move |_, window, cx| {
+                            let _ = handle.update(cx, |editor, cx| {
+                                editor.choose_scheme(name.clone(), window, cx)
+                            });
+                        })
+                };
+                for name in themes::BUILTINS {
+                    menu = menu.item(make_item(name.to_owned(), ui.scheme_name(name).to_owned()));
+                }
+                if !custom.is_empty() {
+                    menu = menu.separator();
+                    for name in custom {
+                        menu = menu.item(make_item(name.clone(), name));
+                    }
+                }
+                if !themes::BUILTINS.contains(&selected.as_str()) {
+                    menu = menu.separator().item(
+                        make_item(selected.clone(), ui.reload_theme().to_owned()).checked(false),
+                    );
+                }
+                menu
+            })
+    }
+
     fn font_button(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let ui = self.ui;
         let handle = cx.weak_entity();
@@ -104,7 +180,7 @@ impl Editor {
             ("theme-dark", ui.dark(), ColorMode::Dark),
         ];
         let palettes = [
-            ("palette-classic", ui.classic(), Palette::Classic),
+            ("palette-classic", ui.theme_default(), Palette::Classic),
             ("palette-lagoon", ui.lagoon(), Palette::Lagoon),
             ("palette-dusk", ui.dusk(), Palette::Dusk),
         ];
@@ -182,6 +258,47 @@ impl Editor {
                             ))
                         },
                     ))))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .flex_shrink_0()
+                            .child(
+                                row().justify_between().child(heading(ui.scheme())).child(
+                                    row()
+                                        .child(
+                                            Button::new("import-theme")
+                                                .ghost()
+                                                .small()
+                                                .compact()
+                                                .label(ui.import_theme())
+                                                .on_click(cx.listener(|editor, _, window, cx| {
+                                                    editor.import_theme(window, cx)
+                                                })),
+                                        )
+                                        .child(
+                                            Button::new("export-theme")
+                                                .ghost()
+                                                .small()
+                                                .compact()
+                                                .label(ui.export_theme())
+                                                .on_click(cx.listener(|editor, _, window, cx| {
+                                                    editor.export_theme(window, cx)
+                                                })),
+                                        ),
+                                ),
+                            )
+                            .child(self.scheme_button(cx))
+                            .when(self.themes.fallback, |section| {
+                                section.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.danger)
+                                        .child(ui.theme_fallback()),
+                                )
+                            }),
+                    )
                     .child(section(ui.palette()).child(row().children(palettes.map(
                         |(id, label, palette)| {
                             option(id, label, view.palette == palette).on_click(cx.listener(

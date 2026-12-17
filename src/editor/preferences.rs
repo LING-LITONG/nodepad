@@ -4,7 +4,6 @@ use gpui_kit::{
     Axis,
     base::{Radio, RadioGroup, StyledExt, Switch, TestSupportExt as _, spring},
     component::dialog::DialogEntrance,
-    rgb,
 };
 
 // Short windows need less vertical padding. Narrow ones need room for English labels.
@@ -155,7 +154,11 @@ fn preference_row(
                         .ml(offset)
                         .size_4()
                         .rounded_full()
-                        .bg(rgb(0xffffff))
+                        .bg(if checked {
+                            cx.global::<themes::Colors>().on_accent
+                        } else {
+                            theme.switch_thumb
+                        })
                         .shadow_sm(),
                 ),
         )

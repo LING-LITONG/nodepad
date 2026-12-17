@@ -38,6 +38,7 @@ mod navigation;
 mod preferences;
 mod save;
 mod tabs;
+mod themes;
 
 use appearance::Zoom;
 use folds::FoldAction;
@@ -141,6 +142,7 @@ pub struct Editor {
     dragging: Option<gpui_kit::ExternalPaths>,
     ui: UiLanguage,
     settings: EditorSettings,
+    themes: themes::Library,
     startup_error: Option<OpenError>,
     code_font: SharedString,
     appearance_open: bool,
@@ -282,11 +284,13 @@ impl Editor {
         if let Some(path) = &document.path {
             recent.record(path);
         }
-        let settings = EditorSettings::load();
-        settings.appearance.apply_theme(window, cx);
+        let mut settings = EditorSettings::load();
+        let themes =
+            themes::Library::restore(EditorSettings::theme_folder(), &mut settings.appearance);
+        themes.apply(&settings.appearance, window, cx);
         cx.observe_window_appearance(window, |editor, window, cx| {
             if editor.settings.appearance.theme == crate::settings::ColorMode::System {
-                editor.settings.appearance.apply_theme(window, cx);
+                editor.refresh_theme(window, cx);
             }
         })
         .detach();
@@ -297,6 +301,7 @@ impl Editor {
             code_font: crate::code_font::select(settings.appearance.font.as_deref(), cx),
             tabs: vec![Buffer::new(document, &settings, window, cx)],
             settings,
+            themes,
             active: 0,
             tab_scroll: gpui_kit::ScrollHandle::new(),
             ui,

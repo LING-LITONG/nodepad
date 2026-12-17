@@ -8,7 +8,6 @@ use gpui_kit::{
         input::{GutterStyle, Replace, Search},
         menu::{DropdownMenu, PopupMenu},
     },
-    rgb,
 };
 
 mod toolbar;
@@ -19,12 +18,7 @@ pub(super) fn accent(cx: &App) -> Hsla {
 }
 
 pub(super) fn surface(cx: &App) -> Hsla {
-    let theme = cx.theme();
-    if theme.is_dark() {
-        theme.title_bar
-    } else {
-        theme.muted
-    }
+    cx.theme().muted
 }
 
 pub(super) fn divider(cx: &App) -> gpui_kit::Div {
@@ -130,11 +124,6 @@ impl Editor {
     }
 
     pub(super) fn gutter(&self, cx: &App) -> GutterStyle {
-        let line_number = if cx.theme().is_dark() {
-            rgb(0x96a3b5).into()
-        } else {
-            cx.theme().muted_foreground
-        };
         GutterStyle::default()
             .with_gap(px(if self.settings.layout.hide_numbers {
                 0.
@@ -142,7 +131,7 @@ impl Editor {
                 18.
             }))
             .with_line_number_font_size(px(self.settings.appearance.font_size as f32 * 0.9))
-            .with_line_number_color(line_number)
+            .with_line_number_color(cx.global::<themes::Colors>().line_number)
             .with_active_line_number_color(accent(cx))
     }
 

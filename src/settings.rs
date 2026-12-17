@@ -41,6 +41,8 @@ pub enum Palette {
 pub struct Appearance {
     pub theme: ColorMode,
     pub palette: Palette,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scheme: Option<String>,
     pub font: Option<String>,
     pub font_size: usize,
     pub soft_wrap: bool,
@@ -58,6 +60,7 @@ impl Default for Appearance {
         Self {
             theme: ColorMode::System,
             palette: Palette::Classic,
+            scheme: None,
             font: None,
             font_size: DEFAULT_SIZE,
             soft_wrap: true,
@@ -109,7 +112,12 @@ pub struct EditorSettings {
 fn read_appearance<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Appearance, D::Error> {
-    let value = serde_json::Value::deserialize(deserializer)?;
+    let mut value = serde_json::Value::deserialize(deserializer)?;
+    if let Some(scheme) = value.get_mut("scheme")
+        && !scheme.is_string()
+    {
+        *scheme = serde_json::Value::Null;
+    }
     let mut view: Appearance = serde_json::from_value(value).unwrap_or_default();
     if !SIZES.contains(&view.font_size) {
         view.font_size = DEFAULT_SIZE;
@@ -134,6 +142,13 @@ impl Default for EditorSettings {
 impl EditorSettings {
     fn path() -> Option<PathBuf> {
         dirs::data_local_dir().map(|dir| dir.join("Nodepad").join("editor.json"))
+    }
+
+    pub fn theme_folder() -> Option<PathBuf> {
+        if cfg!(test) {
+            return None;
+        }
+        Self::path().map(|path| path.with_file_name("themes"))
     }
 
     pub fn load() -> Self {
@@ -275,6 +290,25 @@ mod tests {
         assert_eq!(fallback.appearance.font_size, 16);
         assert_eq!(fallback.appearance.tab_width, 0);
         assert_eq!(fallback.appearance.theme, ColorMode::System);
+    }
+
+    #[test]
+    fn theme_selection_round_trips_and_a_bad_id_keeps_other_view_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("editor.json");
+        let mut settings = EditorSettings::default();
+        settings.appearance.scheme = Some("海盐.json".into());
+        settings.appearance.theme = ColorMode::Dark;
+        settings.appearance.font_size = 20;
+        settings.write(&path).unwrap();
+        assert_eq!(EditorSettings::read(&path), settings);
+        fs::write(
+            &path,
+            br#"{"appearance":{"scheme":[],"theme":"dark","font_size":20}}"#,
+        )
+        .unwrap();
+        settings.appearance.scheme = None;
+        assert_eq!(EditorSettings::read(&path), settings);
     }
 
     #[test]

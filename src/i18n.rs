@@ -12,6 +12,18 @@ pub enum UiLanguage {
     English,
 }
 
+impl UiLanguage {
+    pub fn scheme_name(self, id: &str) -> &str {
+        match id {
+            "paper" => self.paper(),
+            "classic" => self.classic(),
+            "graphite" => self.graphite(),
+            "lagoon" => self.lagoon(),
+            _ => id,
+        }
+    }
+}
+
 // Each entry must supply both translations. Dynamic messages are typed below.
 macro_rules! messages {
     ($($key:ident: $zh:literal, $en:literal;)*) => {
@@ -75,7 +87,18 @@ messages! {
     appearance: "外观", "Appearance";
     appearance_title: "外观与排版", "Appearance";
     close_panel: "关闭外观面板", "Close appearance";
-    theme: "界面主题", "Theme";
+    theme: "明暗模式", "Mode";
+    scheme: "界面主题", "Theme";
+    paper: "纸张", "Paper";
+    graphite: "石墨", "Graphite";
+    theme_default: "默认", "Default";
+    import_theme: "导入…", "Import…";
+    export_theme: "导出…", "Export…";
+    reload_theme: "重新加载主题", "Reload theme";
+    theme_fallback: "无法读取上次的主题，已使用纸张。", "Last theme unavailable. Using Paper.";
+    theme_failed: "主题操作失败", "Theme operation failed";
+    theme_exists: "同名文件已存在，请另选文件名。", "File already exists. Choose another name.";
+    theme_invalid: "请使用有效的 Nodepad 主题 JSON 文件，大小不超过 64 KiB。", "Choose a valid Nodepad theme JSON file up to 64 KiB.";
     system: "跟随系统", "System";
     light: "浅色", "Light";
     dark: "深色", "Dark";

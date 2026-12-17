@@ -1,9 +1,6 @@
 //! Select complete identifiers by UTF-8 byte range, independent of Find.
 use super::*;
-use gpui_kit::{
-    Focusable,
-    component::input::{RangeDecoration, RangeDecorationCollection, RangeDecorationStyle},
-};
+use gpui_kit::{Focusable, component::input::RangeDecorationCollection};
 use std::{collections::HashSet, ops::Range};
 use unicode_ident::is_xid_continue as word_char;
 
@@ -100,11 +97,7 @@ impl WordHighlights {
         let marks = matches_in(text, 0..text.len(), &word)
             .filter(|r| *r != range)
             .take(MAX_MATCHES)
-            .map(|r| {
-                RangeDecoration::new(r)
-                    .with_style(RangeDecorationStyle::Fill)
-                    .with_color(gpui_kit::rgb(0x598d9a).opacity(0.26).into())
-            })
+            .map(|r| themes::mark(r, cx.global::<themes::Colors>().word_match))
             .collect();
         self.ranges.set(marks, cx);
     }

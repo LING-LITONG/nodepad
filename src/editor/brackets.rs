@@ -2,7 +2,7 @@
 use super::*;
 use gpui_kit::component::{
     highlighter::LanguageRegistry,
-    input::{InputEditsEvent, RangeDecoration, RangeDecorationCollection, RangeDecorationStyle},
+    input::{InputEditsEvent, RangeDecorationCollection},
 };
 use std::{
     ops::ControlFlow,
@@ -68,11 +68,7 @@ impl BracketMatch {
             self.ranges.set(
                 ranges
                     .into_iter()
-                    .map(|range| {
-                        RangeDecoration::new(range)
-                            .with_style(RangeDecorationStyle::Fill)
-                            .with_color(gpui_kit::rgb(0x638d82).opacity(0.35).into())
-                    })
+                    .map(|range| themes::mark(range, cx.global::<themes::Colors>().bracket_match))
                     .collect(),
                 cx,
             );
