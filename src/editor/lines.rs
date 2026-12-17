@@ -33,13 +33,17 @@ impl Editor {
         let no_comment = disabled || tab.language.line_comment().is_none();
         let ui = self.ui;
         let settings = self.settings;
+        let composing = state.is_composing();
+        let no_folds = !tab.language.is_code() || composing || state.fold_candidates().is_empty();
+        let cannot_fold = no_folds || state.selections().len() > 1;
+        let cannot_unfold = no_folds || state.display_map().folded_ranges().is_empty();
         Button::new("edit-menu")
             .ghost()
             .small()
             .compact()
             .label(ui.edit())
             .dropdown_caret(true)
-            .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, window, _| {
+            .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, window, cx| {
                 menu.action_context(focus.clone())
                     .scrollable(true)
                     .min_w(px(260.))
@@ -61,6 +65,32 @@ impl Editor {
                     .separator()
                     .menu_with_disabled(ui.indent_lines(), Box::new(Indent), disabled)
                     .menu_with_disabled(ui.outdent_lines(), Box::new(Outdent), disabled)
+                    .separator()
+                    .menu_with_disabled(ui.select_next(), Box::new(SelectWord::Next), composing)
+                    .menu_with_disabled(ui.select_all_words(), Box::new(SelectWord::All), composing)
+                    .menu_with_disabled(ui.cursor_above(), Box::new(AddCursorAbove), composing)
+                    .menu_with_disabled(ui.cursor_below(), Box::new(AddCursorBelow), composing)
+                    .separator()
+                    .submenu(ui.folding(), window, cx, move |sub, _, _| {
+                        sub.min_w(px(238.))
+                            .menu_with_disabled(ui.fold(), Box::new(FoldAction::Fold), cannot_fold)
+                            .menu_with_disabled(
+                                ui.unfold(),
+                                Box::new(FoldAction::Unfold),
+                                cannot_unfold,
+                            )
+                            .separator()
+                            .menu_with_disabled(
+                                ui.fold_all(),
+                                Box::new(FoldAction::FoldAll),
+                                cannot_fold,
+                            )
+                            .menu_with_disabled(
+                                ui.unfold_all(),
+                                Box::new(FoldAction::UnfoldAll),
+                                cannot_unfold,
+                            )
+                    })
                     .separator()
                     .menu_with_check(
                         ui.auto_close(),

@@ -2,7 +2,9 @@ use super::*;
 use gpui_kit::{AnyWindowHandle, App, Focusable, TestAppContext, base::Root, test::TestWindowExt};
 use std::fs;
 
+mod folds;
 mod lines;
+mod multi;
 mod pairs;
 
 struct Harness {

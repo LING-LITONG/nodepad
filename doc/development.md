@@ -84,6 +84,8 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 
 ## 代码编辑测试
 
+- 运行 `cargo test --locked editor::tests::multi` 和 `cargo test --locked editor::tests::folds`，检查选区、撤销和保存、只读、组字、折叠菜单、跳行及查找联动。桌面验证还要检查 `Alt+单击` 的位置和 `Ctrl+Shift+[` 的实际键值。折叠后从标题行按向下键再编辑，对照磁盘行号确认跳过隐藏行。
+
 - `cargo test --locked editor::tests::pairs` 验证光标、单次撤销、空对退格、换行、粘贴、模拟组字、只读、菜单、跨标签设置和匹配范围。实测时打开带中文的嵌套 C++ 文件，核对高亮和缩进线，再关闭补全，重启后确认输入左括号只添加一个字符。
 - `cargo test --locked editor_preferences` 在临时目录检查编辑设置的写入、缺项和损坏回退。默认两项开启，缺项保留其他有效设置。
 
@@ -123,6 +125,8 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 - `src/recent.rs` 用 `dirs::data_local_dir()` 定位用户数据目录，以 JSON 路径数组存储最近记录。位置和清空操作见[使用说明](usage.md#打开和切换文件)。
 - `src/editor/lines.rs` 在正文获得焦点时处理行命令。按 UTF-8 字节偏移计算选区和相邻行，调用 GPUI 输入接口前转换为 UTF-16 偏移。将受影响的区域一次替换，保留撤销前的选区。行注释符号由 `src/language.rs` 按当前语法提供。
 - `src/settings.rs` 用 Serde 读写本地数据目录下的 `Nodepad/editor.json`。字段为 `auto_close` 和 `indent_guides`。编辑设置与界面语言共用临时文件替换逻辑。创建、重新加载及切换语法时按 `Language::is_code` 应用 GPUI 补全和参考线设置。
+- `src/editor/multi.rs` 用 `unicode-ident` 的 XID_Continue 判断标识符边界。按 UTF-8 字节从 Rope 逐字扫描，复用 GPUI 多选区与撤销机制。独立的范围标记随编辑失效，避免修改查找会话。自动高亮限制文档大小和标记数量，主动选择超过 1,000 项时保留原选区，防止只改掉一部分匹配。
+- `src/editor/folds.rs` 用组件的语法折叠候选和显示映射处理当前块、全部折叠或展开。点击行号旁箭头后检查光标是否被隐藏。跳行与选词先展开目标所在的范围。桌面后端可能把 Shift 加方括号转换成大括号，两种事件都绑定到同一操作。
 - `src/editor/brackets.rs` 按标签缓存 Tree-sitter 语法树。通过 `InputEditsEvent` 更新字节与行列偏移，切换语法时丢弃缓存。仅当单光标靠近括号时才按需从 Rope 分块解析，复用组件注册的语法。解析进度回调以 5 毫秒为预算，超时后跳过当前版本的高亮，下次编辑后可重试。用 `RangeDecorationCollection` 标记同一语法节点的两个定界符，范围变化时才通知重绘。
 - `src/editor/indent.rs` 处理回车。JSON 单光标换行按字节扫描光标前的文本，不复制整份文件。双引号字符串中的括号与转义引号不参与层级计算。耗时随光标前的文本量增长，超大 JSON 尚未专项优化。
 - `src/editor/navigation.rs` 管理标题栏界面语言菜单、底栏语法菜单和行号跳转。

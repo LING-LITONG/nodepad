@@ -37,6 +37,16 @@ messages! {
     auto_close: "自动补全括号和引号", "Auto-close Brackets and Quotes";
     indent_guides: "显示缩进参考线", "Show Indent Guides";
     settings_failed: "未能保存编辑设置，本次有效。", "Editor settings not saved";
+    folding: "代码折叠", "Code Folding";
+    fold: "折叠当前代码块", "Fold Block";
+    unfold: "展开当前代码块", "Unfold Block";
+    fold_all: "全部折叠", "Fold All";
+    unfold_all: "全部展开", "Unfold All";
+    select_next: "选中下一个同名词", "Select Next Occurrence";
+    select_all_words: "选中所有同名词", "Select All Occurrences";
+    cursor_above: "向上添加光标", "Add Cursor Above";
+    cursor_below: "向下添加光标", "Add Cursor Below";
+    too_many_matches: "匹配过多，选区保持不变", "Too many matches. Selection unchanged";
     toggle_comment: "切换行注释", "Toggle Line Comment";
     move_up: "上移行", "Move Line Up";
     move_down: "下移行", "Move Line Down";
@@ -145,6 +155,24 @@ impl UiLanguage {
         {
             Some(problem) => self.file_problem(problem).into(),
             None => error.to_string(),
+        }
+    }
+
+    pub fn match_limit(self, limit: usize) -> String {
+        match self {
+            Self::Chinese => {
+                format!("一次最多选择 {limit} 处。请用 Ctrl+D 逐个选择，或用 Ctrl+H 查找替换。")
+            }
+            Self::English => format!(
+                "Select up to {limit} occurrences. Use Ctrl+D to select individually or Ctrl+H to replace."
+            ),
+        }
+    }
+
+    pub fn cursor_count(self, count: usize) -> String {
+        match self {
+            Self::Chinese => format!("{count} 个光标"),
+            Self::English => format!("{count} cursors"),
         }
     }
 

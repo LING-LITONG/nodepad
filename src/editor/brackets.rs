@@ -17,29 +17,10 @@ pub(super) struct BracketMatch {
 }
 
 impl BracketMatch {
-    pub(super) fn new(
-        text: &Entity<EditorState>,
-        window: &mut Window,
-        cx: &mut Context<Editor>,
-    ) -> Self {
+    pub(super) fn new(text: &Entity<EditorState>, cx: &mut Context<Editor>) -> Self {
         let ranges = text.update(cx, |state, cx| {
             state.create_range_decorations_collection(Vec::new(), cx)
         });
-        cx.subscribe(text, |editor, sender, event: &InputEditsEvent, _| {
-            if let Some(tab) = editor.tabs.iter_mut().find(|tab| tab.text == sender) {
-                tab.brackets.edited(event);
-            }
-        })
-        .detach();
-        cx.observe_in(text, window, |_, sender, window, cx| {
-            // Finish all edits in this turn before querying the syntax tree.
-            cx.defer_in(window, move |editor, _, cx| {
-                if let Some(tab) = editor.tabs.iter_mut().find(|tab| tab.text == sender) {
-                    tab.brackets.update(&sender, tab.language, cx);
-                }
-            });
-        })
-        .detach();
         Self {
             ranges,
             tree: None,
@@ -52,7 +33,7 @@ impl BracketMatch {
         self.stale = true;
     }
 
-    fn edited(&mut self, event: &InputEditsEvent) {
+    pub(super) fn edited(&mut self, event: &InputEditsEvent) {
         self.stale = true;
         if let Some(tree) = &mut self.tree {
             for (edit, _) in event.edits() {

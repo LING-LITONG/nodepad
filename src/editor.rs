@@ -8,12 +8,13 @@ use crate::{
 use gpui_kit::{
     App, Context, Entity, KeyBinding, PromptButton, PromptLevel, SharedString, Window,
     assets::IconName,
+    base::input::{AddCursorAbove, AddCursorBelow},
     component::{
         ActiveTheme, Icon, Sizable, TitleBar,
         button::{Button, ButtonVariants},
         input::{
-            Editor as CodeEditor, EditorState, Enter, Indent, IndentInline, InputEvent, InputState,
-            Outdent, OutdentInline, Rope, RopeExt,
+            Editor as CodeEditor, EditorState, Enter, Indent, IndentInline, InputEditsEvent,
+            InputEvent, InputState, Outdent, OutdentInline, Rope, RopeExt,
         },
     },
     div,
@@ -26,13 +27,17 @@ mod brackets;
 mod close;
 mod external;
 mod files;
+mod folds;
 mod indent;
 mod lines;
+mod multi;
 mod navigation;
 mod save;
 mod tabs;
 
+use folds::FoldAction;
 use lines::LineAction;
+use multi::SelectWord;
 
 gpui_kit::actions!(
     nodepad,
@@ -53,6 +58,17 @@ gpui_kit::actions!(
 pub fn init(cx: &mut App) {
     language::register_grammars();
     cx.bind_keys([
+        // Desktop backends can report shifted brackets as the resulting symbols.
+        KeyBinding::new("ctrl-{", FoldAction::Fold, None),
+        KeyBinding::new("ctrl-}", FoldAction::Unfold, None),
+        KeyBinding::new("ctrl-shift-[", FoldAction::Fold, None),
+        KeyBinding::new("ctrl-shift-]", FoldAction::Unfold, None),
+        KeyBinding::new("ctrl-d", SelectWord::Next, None),
+        KeyBinding::new("ctrl-shift-l", SelectWord::All, None),
+        #[cfg(not(target_os = "windows"))]
+        KeyBinding::new("ctrl-alt-up", AddCursorAbove, None),
+        #[cfg(not(target_os = "windows"))]
+        KeyBinding::new("ctrl-alt-down", AddCursorBelow, None),
         KeyBinding::new("ctrl-/", LineAction::Comment, None),
         KeyBinding::new("alt-up", LineAction::Up, None),
         KeyBinding::new("alt-down", LineAction::Down, None),
@@ -94,6 +110,7 @@ struct Buffer {
     text: Entity<EditorState>,
     language: Language,
     brackets: brackets::BracketMatch,
+    words: multi::WordHighlights,
     dirty: bool,
     external: Option<Version>,
     dismissed: Option<Version>,
@@ -142,7 +159,7 @@ impl Buffer {
                 .auto_close(settings.auto_close && language.is_code())
                 .indent_guides(settings.indent_guides && language.is_code())
                 .smart_indent(language.is_code())
-                .folding(false)
+                .folding(language.is_code())
                 .default_value(document.text.clone())
         });
         cx.subscribe_in(
@@ -169,9 +186,29 @@ impl Buffer {
         )
         .detach();
 
+        cx.subscribe(&text, |editor, sender, event: &InputEditsEvent, cx| {
+            if let Some(tab) = editor.tabs.iter_mut().find(|tab| tab.text == sender) {
+                tab.brackets.edited(event);
+                tab.words.edited(cx);
+            }
+        })
+        .detach();
+        cx.observe_in(&text, window, |_, sender, window, cx| {
+            // Finish all edits in this turn before querying the syntax tree.
+            cx.defer_in(window, move |editor, _, cx| {
+                if let Some(tab) = editor.tabs.iter_mut().find(|tab| tab.text == sender) {
+                    folds::reveal_targets(&sender, cx);
+                    tab.brackets.update(&sender, tab.language, cx);
+                    tab.words.update(&sender, cx);
+                }
+            });
+        })
+        .detach();
+
         Self {
             untitled: 1,
-            brackets: brackets::BracketMatch::new(&text, window, cx),
+            brackets: brackets::BracketMatch::new(&text, cx),
+            words: multi::WordHighlights::new(&text, cx),
             document,
             text,
             language,
@@ -244,6 +281,8 @@ impl Editor {
         self.tabs[self.active].language = language;
         self.tabs[self.active].brackets.reset();
         self.current().text.update(cx, |text, cx| {
+            text.unfold_all(cx);
+            text.set_folding(language.is_code(), window, cx);
             text.set_highlighter(language.id, cx);
             text.set_tab_size(language.tab_size(false), cx);
             text.set_smart_indent(language.is_code(), window, cx);
@@ -460,6 +499,18 @@ impl Render for Editor {
                     .min_h_0()
                     .overflow_hidden()
                     .on_action(cx.listener(Self::edit_lines))
+                    .on_action(cx.listener(Self::select_word))
+                    .on_action(cx.listener(Self::change_fold))
+                    .capture_action(cx.listener(|editor, _: &AddCursorAbove, _, cx| {
+                        if editor.current().text.read(cx).is_composing() {
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .capture_action(cx.listener(|editor, _: &AddCursorBelow, _, cx| {
+                        if editor.current().text.read(cx).is_composing() {
+                            cx.stop_propagation();
+                        }
+                    }))
                     .capture_action(cx.listener(|editor, _: &IndentInline, window, cx| {
                         editor.indent_lines(LineAction::Indent, true, window, cx)
                     }))
