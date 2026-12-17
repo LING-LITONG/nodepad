@@ -48,6 +48,17 @@ impl Language {
             .unwrap_or(PLAIN)
     }
 
+    pub fn line_comment(self) -> Option<&'static str> {
+        match self.id {
+            "c" | "cpp" | "csharp" | "go" | "java" | "javascript" | "php" | "rust"
+            | "typescript" => Some("//"),
+            "python" | "bash" | "powershell" | "toml" | "yaml" => Some("#"),
+            "sql" => Some("--"),
+            "ini" => Some(";"),
+            _ => None,
+        }
+    }
+
     pub fn smart_indent(self) -> bool {
         // Prose and section names can end in brackets without opening a block.
         !matches!(self.id, "text" | "markdown" | "ini")

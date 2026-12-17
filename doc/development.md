@@ -84,6 +84,8 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 
 ## 代码编辑测试
 
+- `cargo test --locked editor::tests::lines` 用 GPUI 测试窗口执行按键和菜单操作。覆盖反选、中文、混合换行只读、组字保护、语法切换、保存和撤销。桌面验证时用带 BOM 的 CRLF 文件对比保存前后字节。
+
 - 运行 `cargo test --locked language` 检查扩展名、回退和 21 种语法的示例。每个语法样本都要求产生至少一个带颜色的片段。分别在窗口中检查 Markdown 代码块、HTML/XML 属性和 JSON 键值的配色。
 - 运行 `cargo test --locked editor` 检查缩进、撤销、行号、选区、跳转、语言切换和另存失败。运行 `cargo test --locked window_icons` 核对嵌入图标。
 - 用[阶段 03 清单](plans/2026-12-16-单文件代码编辑.md#开发顺序与验收)复测发布包。输入两行相同数量的 `i` 和 `W`，末尾各加一条竖线检查等宽对齐，再打开中文注释样本确认字形。包含 BOM、CRLF 和制表符的源码只改一行，重开后与只改目标字节的预期文件比较。
@@ -116,6 +118,7 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 - `src/editor/files.rs` 处理文件菜单、系统多选、拖放和批量打开。后台按绝对路径和可解析的规范路径去重，Windows 同时忽略 ASCII 字母大小写。
 - `src/editor/save.rs` 处理保存快照、排队、另存路径冲突和保存后的关闭。`src/editor/external.rs` 处理外部变化、重新加载和保存冲突。
 - `src/recent.rs` 用 `dirs::data_local_dir()` 定位用户数据目录，以 JSON 路径数组存储最近记录。位置和清空操作见[使用说明](usage.md#打开和切换文件)。
+- `src/editor/lines.rs` 在正文获得焦点时处理行命令。按 UTF-8 字节偏移计算选区和相邻行，调用 GPUI 输入接口前转换为 UTF-16 偏移。将受影响的区域一次替换，保留撤销前的选区。行注释符号由 `src/language.rs` 按当前语法提供。
 - `src/editor/indent.rs` 处理回车。JSON 单光标换行按字节扫描光标前的文本，不复制整份文件。双引号字符串中的括号与转义引号不参与层级计算。耗时随光标前的文本量增长，超大 JSON 尚未专项优化。
 - `src/editor/navigation.rs` 管理标题栏界面语言菜单、底栏语法菜单和行号跳转。
 - `src/language.rs` 定义后缀、语法标识和缩进宽度。XML、INI、PowerShell 使用各自语法包的高亮查询，其余使用 GPUI Kit 的配置。

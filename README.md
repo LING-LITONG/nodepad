@@ -2,9 +2,11 @@
 
 用 Rust 和 GPUI Kit 开发的轻量代码编辑器，优先支持 Windows。可以直接打开多份源文件，不需要创建项目。
 
-**0.5.1 支持[简体中文和英语](doc/usage.md#切换界面语言)。** 点击左上角的“简体中文”或“English”即可切换，重新启动时沿用上次选择。
+**0.6.0 增加[代码行编辑](doc/usage.md#代码行编辑)。** 选中代码按 `Ctrl+/` 切换行注释，按 `Alt+↑` 或 `Alt+↓` 上下移动。左上角“编辑”菜单还提供复制行、删除行和调整缩进。
 
-To switch to English, open **简体中文** next to **文件** in the top left and select **English**.
+**支持[简体中文和英语](doc/usage.md#切换界面语言)。** 点击左上角的“简体中文”或“English”即可切换，重新启动时沿用上次选择。
+
+To switch to English, open **简体中文** next to **编辑** in the top left and select **English**.
 
 **多标签编辑。** 按 `Ctrl+O` 多选文件，或把文件一起拖进窗口。用 `Ctrl+Tab` 切换，按 `Ctrl+W` 关闭。每个标签保留自己的光标、滚动位置和撤销记录。关闭有修改的标签时会先询问，写回原文件前会检查磁盘版本。
 

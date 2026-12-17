@@ -1,22 +1,38 @@
-# Nodepad 0.5.1 使用说明
+# Nodepad 0.6.0 使用说明
 
 ## 试用 Windows x64 版
 
-1. 解压 `releases/0.5.1/Nodepad-Windows-x64.zip`。双击 `nodepad.exe`，按 `Ctrl+O` 选择同目录的 `main.cpp`。也可以把文件拖到窗口或程序图标上。
+1. 解压 `releases/0.6.0/Nodepad-Windows-x64.zip`。双击 `nodepad.exe`，按 `Ctrl+O` 选择同目录的 `main.cpp`。也可以把文件拖到窗口或程序图标上。
 2. 按 `Ctrl+G`，输入 `12` 后回车。光标跳到第 12 行开头，可以直接编辑。试试把 `return 0;` 改成 `return 1;`。
 3. 标签出现蓝点后，打开同目录的 `hello.py`。按 `Ctrl+Shift+Tab` 回到 `main.cpp`，按 `Ctrl+S` 保存。确认蓝点消失。想保留原件可直接按 `Ctrl+Shift+S` 另存，成功后会继续编辑副本。
 
 ## 切换界面语言
 
-默认使用简体中文。点击左上角“文件”旁的 **简体中文**，选择 **English** 即时切换。点 **English → 简体中文** 可以切回。下次启动会沿用上次选择。
+默认使用简体中文。点击左上角“编辑”旁的 **简体中文**，选择 **English** 即时切换。点 **English → 简体中文** 可以切回。下次启动会沿用上次选择。
 
-To switch to English, open **简体中文** next to **文件** in the top left and select **English**. To switch back, choose **English → 简体中文**.
+To switch to English, open **简体中文** next to **编辑** in the top left and select **English**. To switch back, choose **English → 简体中文**.
 
 文件名、正文、选区、未保存的修改和撤销记录都会保留。右下角的“纯文本 / Plain Text”、C++、Python 等选项单独控制当前标签的语法高亮。系统文件选择器和部分错误详情跟随操作系统。
 
 语言偏好保存在最近文件记录同目录的 `locale` 文件中。配置缺失或无效时使用简体中文。偏好写入失败时会提示，本次窗口仍可使用刚选的语言。
 
-![Windows 版英文界面，中文文件名、中文注释和 C++ 高亮保持原样](images/2026-12-16-windows-0.5.1-english.png)
+## 代码行编辑
+
+在正文中点击一行或选中一段文字，在左上角“编辑 / Edit”菜单选择操作。无需选中完整行。选区恰好结束在下一行行首时，该行不参与操作。
+
+| 操作 | Windows 和 Linux 快捷键 | 效果 |
+| --- | --- | --- |
+| 切换行注释 | `Ctrl+/` | 在缩进后添加标记。所选非空行都已注释时，移除一层标记及其后的一个空格。 |
+| 上移、下移 | `Alt+↑`、`Alt+↓` | 和相邻行交换位置，光标或选区跟随移动。 |
+| 向下复制行 | `Ctrl+Shift+D` | 在下方插入副本并切到副本，剪贴板保持不变。 |
+| 删除行 | `Ctrl+Shift+K` | 删除当前行或选中行。 |
+| 批量调整缩进 | `Tab`、`Shift+Tab` | 选中多行后增加或减少一级缩进。也可用 `Ctrl+]` 和 `Ctrl+[` 调整整行，未选中文字时按 Tab 仍在光标处插入缩进。 |
+
+例如在 `main.cpp` 选中两行按 `Ctrl+/`，行首会加上 `//`。再按一次恢复原文。Python 使用 `#`，SQL 使用 `--`，INI 使用 `;`。当前语法没有行注释规则时（例如 JSON、纯文本、HTML），该菜单项会禁用。批量注释跳过空白行。
+
+JSON 和 YAML 每级缩进 2 个空格，其他语法默认 4 个。C、C++ 和 Python 会参考选区内首个带缩进的行，沿用制表符。按一次 `Ctrl+Z` 可撤销一整次行操作。新增行命令支持单光标或单段选区，只读文件不可编辑。
+
+![在 Wine 运行 Windows 版，中文编辑菜单及快捷键](images/2026-12-17-windows-0.6.0-edit.png)
 
 截图来自[配置过的 Wine 环境](development.md#交叉构建与试用包验证)。Windows 程序未签名。
 
@@ -101,7 +117,7 @@ To switch to English, open **简体中文** next to **文件** in the top left a
 
 ## Linux 试用注意事项
 
-- 解压 `releases/0.5.1/Nodepad-Linux-x86_64.tar.gz`，进入 `nodepad-0.5.1`，在图形桌面的终端运行 `./nodepad main.cpp`。该包在 Ubuntu 24.04 x86_64 构建，依赖系统图形库、字体和桌面服务。
+- 解压 `releases/0.6.0/Nodepad-Linux-x86_64.tar.gz`，进入 `nodepad-0.6.0`，在图形桌面的终端运行 `./nodepad main.cpp`。该包在 Ubuntu 24.04 x86_64 构建，依赖系统图形库、字体和桌面服务。
 - `Ctrl+O`、首次保存和另存为需要桌面文件选择服务。在 Ubuntu 24.04 上用 GTK 文件选择器验证过。
 - X11 下使用 Fcitx5 拼音时，刚启动的窗口偶尔无法切换到中文。输入前请确认候选词出现，遇到问题可先粘贴中文。
 - X11 下关闭提示中的 `Esc` 无法取消关闭，请用鼠标点击“取消”。保存失败提示可能只显示路径的前半部分。详见[问题清单](issues.md)。
@@ -115,4 +131,4 @@ cargo run --locked
 cargo run --locked -- src/main.rs src/editor.rs "周五 待办.txt"
 ```
 
-[0.5.0 的多标签界面](images/2026-12-16-windows-0.5.0-tabs.png)、[0.4.0 的文件菜单](images/2026-12-16-windows-0.4.0-files.png)、[0.3.0 的跳行截图](images/2026-12-16-windows-0.3.0-wine.png)、[0.2.0 的 Wine 截图](images/2026-12-16-windows-0.2.0-wine.png)和 0.1.0 的 [Linux 截图](images/2026-12-16-linux-prototype.png)和 [Wine 截图](images/2026-12-16-windows-wine.png)仅供历史对照。
+[0.5.1 的英文界面](images/2026-12-16-windows-0.5.1-english.png)、[0.5.0 的多标签界面](images/2026-12-16-windows-0.5.0-tabs.png)、[0.4.0 的文件菜单](images/2026-12-16-windows-0.4.0-files.png)、[0.3.0 的跳行截图](images/2026-12-16-windows-0.3.0-wine.png)、[0.2.0 的 Wine 截图](images/2026-12-16-windows-0.2.0-wine.png)和 0.1.0 的 [Linux 截图](images/2026-12-16-linux-prototype.png)和 [Wine 截图](images/2026-12-16-windows-wine.png)仅供历史对照。

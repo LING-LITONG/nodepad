@@ -35,6 +35,14 @@ messages! {
     preference_failed: "未能保存界面语言，本次有效。", "Language setting not saved";
     window_failed: "无法打开 Nodepad 窗口。", "Could not open the Nodepad window.";
     file: "文件", "File";
+    edit: "编辑", "Edit";
+    toggle_comment: "切换行注释", "Toggle Line Comment";
+    move_up: "上移行", "Move Line Up";
+    move_down: "下移行", "Move Line Down";
+    duplicate_lines: "向下复制行", "Duplicate Line";
+    delete_lines: "删除行", "Delete Line";
+    indent_lines: "增加缩进", "Indent Lines";
+    outdent_lines: "减少缩进", "Outdent Lines";
     new_file: "新建", "New";
     open: "打开文件…", "Open File…";
     save: "保存", "Save";

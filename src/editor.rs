@@ -10,7 +10,10 @@ use gpui_kit::{
     component::{
         ActiveTheme, Icon, Sizable, TitleBar,
         button::{Button, ButtonVariants},
-        input::{Editor as CodeEditor, EditorState, Enter, InputEvent, InputState, Rope, RopeExt},
+        input::{
+            Editor as CodeEditor, EditorState, Enter, Indent, IndentInline, InputEvent, InputState,
+            Outdent, OutdentInline, Rope, RopeExt,
+        },
     },
     div,
     prelude::*,
@@ -22,9 +25,12 @@ mod close;
 mod external;
 mod files;
 mod indent;
+mod lines;
 mod navigation;
 mod save;
 mod tabs;
+
+use lines::LineAction;
 
 gpui_kit::actions!(
     nodepad,
@@ -43,6 +49,11 @@ gpui_kit::actions!(
 pub fn init(cx: &mut App) {
     language::register_grammars();
     cx.bind_keys([
+        KeyBinding::new("ctrl-/", LineAction::Comment, None),
+        KeyBinding::new("alt-up", LineAction::Up, None),
+        KeyBinding::new("alt-down", LineAction::Down, None),
+        KeyBinding::new("ctrl-shift-d", LineAction::Duplicate, None),
+        KeyBinding::new("ctrl-shift-k", LineAction::Delete, None),
         KeyBinding::new("ctrl-n", NewFile, None),
         KeyBinding::new("ctrl-tab", NextTab, None),
         KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
@@ -345,9 +356,14 @@ impl Render for Editor {
                             .pr_2()
                             .min_w_0()
                             .child(self.file_menu(cx))
+                            .child(self.edit_menu(cx))
                             .child(self.ui_language_menu(cx))
-                            .child(div().w(px(1.)).h(px(15.)).bg(theme.border).flex_shrink_0())
-                            .child(div().text_sm().child("Nodepad"))
+                            .when(window.viewport_size().width >= px(470.), |row| {
+                                row.child(
+                                    div().w(px(1.)).h(px(15.)).bg(theme.border).flex_shrink_0(),
+                                )
+                                .child(div().text_sm().child("Nodepad"))
+                            })
                             .when_some(
                                 self.current()
                                     .document
@@ -393,6 +409,19 @@ impl Render for Editor {
                     .flex_1()
                     .min_h_0()
                     .overflow_hidden()
+                    .on_action(cx.listener(Self::edit_lines))
+                    .capture_action(cx.listener(|editor, _: &IndentInline, window, cx| {
+                        editor.indent_lines(LineAction::Indent, true, window, cx)
+                    }))
+                    .capture_action(cx.listener(|editor, _: &OutdentInline, window, cx| {
+                        editor.indent_lines(LineAction::Outdent, false, window, cx)
+                    }))
+                    .capture_action(cx.listener(|editor, _: &Indent, window, cx| {
+                        editor.indent_lines(LineAction::Indent, false, window, cx)
+                    }))
+                    .capture_action(cx.listener(|editor, _: &Outdent, window, cx| {
+                        editor.indent_lines(LineAction::Outdent, false, window, cx)
+                    }))
                     .capture_action(cx.listener(Self::before_enter))
                     .child(
                         CodeEditor::new(&self.current().text)
