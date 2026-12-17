@@ -68,6 +68,32 @@ impl Default for Appearance {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Toolbar {
+    Full,
+    Hidden,
+    #[default]
+    #[serde(other)]
+    Compact,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Layout {
+    pub toolbar: Toolbar,
+    pub hide_tabs: bool,
+    pub hide_status: bool,
+    pub hide_numbers: bool,
+    pub file_tree: bool,
+    pub hidden_tools: Vec<String>,
+}
+
+fn read_layout<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Layout, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EditorSettings {
@@ -75,6 +101,8 @@ pub struct EditorSettings {
     pub indent_guides: bool,
     #[serde(deserialize_with = "read_appearance")]
     pub appearance: Appearance,
+    #[serde(deserialize_with = "read_layout")]
+    pub layout: Layout,
 }
 
 // A malformed appearance section must not discard existing editing preferences.
@@ -98,6 +126,7 @@ impl Default for EditorSettings {
             auto_close: true,
             indent_guides: true,
             appearance: Appearance::default(),
+            layout: Layout::default(),
         }
     }
 }
@@ -146,6 +175,34 @@ impl EditorSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn toolbar_and_layout_round_trip_without_resetting_appearance() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("editor.json");
+        fs::write(
+            &file,
+            br#"{"layout":{"toolbar":"future"},"appearance":{"theme":"dark"},"auto_close":false}"#,
+        )
+        .unwrap();
+        let mut settings = EditorSettings::read(&file);
+        assert_eq!(settings.layout, Layout::default());
+        assert!(!settings.auto_close);
+        assert_eq!(settings.appearance.theme, ColorMode::Dark);
+        settings.layout.toolbar = Toolbar::Full;
+        settings.layout.hide_numbers = true;
+        settings.layout.file_tree = true;
+        settings.layout.hidden_tools.push("tool-undo".to_owned());
+        settings.write(&file).unwrap();
+        assert_eq!(EditorSettings::read(&file), settings);
+        fs::write(
+            &file,
+            br#"{"layout":null,"appearance":{"theme":"dark"},"auto_close":false}"#,
+        )
+        .unwrap();
+        settings.layout = Layout::default();
+        assert_eq!(EditorSettings::read(&file), settings);
+    }
 
     #[test]
     fn editing_preferences_preserve_other_settings_on_disk() {

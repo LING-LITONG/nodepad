@@ -1,7 +1,7 @@
 //! Window settings use the same preferences as the Edit menu.
 use super::*;
 use gpui_kit::{
-    Axis, Hsla,
+    Axis,
     base::{Radio, RadioGroup, StyledExt, Switch, TestSupportExt as _, spring},
     component::dialog::DialogEntrance,
     rgb,
@@ -11,14 +11,7 @@ use gpui_kit::{
 const COMPACT_HEIGHT: f32 = 350.;
 const NARROW_WIDTH: f32 = 410.;
 
-fn accent(cx: &App) -> Hsla {
-    if cx.theme().is_dark() {
-        rgb(0x72a7ff)
-    } else {
-        rgb(0x2869db)
-    }
-    .into()
-}
+use super::chrome::accent;
 
 fn language_choices(
     editor: &Entity<Editor>,

@@ -5,6 +5,7 @@ use std::fs;
 
 mod appearance;
 mod buttons;
+mod chrome;
 mod close;
 mod external;
 mod files;

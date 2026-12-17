@@ -84,6 +84,13 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 
 用 `cargo test --locked settings_choices` 检查中英文在常规、窄、矮和最小窗口中语言选项的等宽布局和两个开关的实际位置。用 `cargo test --locked settings_support_arrow_keys` 检查方向键、Tab、空格以及退出设置后正文焦点的恢复。
 
+## 编辑器界面
+
+- `src/editor/chrome.rs` 和 `src/editor/chrome/` 负责标题栏、视图菜单、工具栏和已打开文件树。快捷按钮与菜单将操作发送到当前文档的焦点句柄。布局保存在 `editor.json` 的 `layout` 字段。专注模式仅在内存中生效。
+- `src/editor/find.rs` 管理每个标签的查找和替换输入框。通过 `set_search_query` 驱动 GPUI 的匹配、折叠展开与替换，使用 `search_session().is_active()` 判断查找状态。仅内置面板使用 `open` 标志。
+- `Buffer::save_bom` 表示待保存的 BOM 选项，`Document::format` 记录上次读取或保存的格式。计算未保存状态和跳过重复保存时都比较两者。
+- 用 `cargo test --locked editor::tests::chrome` 检查[工具栏、文件树、编码、查找与窗口边界](../tests/ui/chrome.rs)，用 `cargo test --locked toolbar_and_layout` 检查视图偏好写回和缺省值。完整模式提供另存为图标，按钮测试先通过视图菜单进入完整模式。
+
 ## 窗口测试
 
 [窗口用例](../tests/ui/mod.rs)从 `src/editor.rs` 的 `#[cfg(test)]` 入口加载，可以读取当前标签和选区。新增用例在 `tests/ui/` 下按功能分组，在 `mod.rs` 注册模块即可。基础单元测试保留在对应的源码模块。
@@ -97,7 +104,7 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 ## 外观测试
 
 - `cargo test --locked appearance` 运行[面板交互](../tests/ui/appearance.rs)和偏好用例，检查窗口实际行高、只读缩放、窄窗口控件、切换主题和配色、不同语法的 Tab 宽度、保存字节与偏好回退。
-- 桌面另测鼠标点击标题栏“外观”以及 `Ctrl+,` 两条路径。先用 C++ 切换三套配色，再打开自动换行、空白和行尾。检查真实换行才出现折回箭头。试用另一款对齐字体，关闭并重开后检查设置，最后切回自动字体。Windows 须实测标题栏拖动、滚轮和系统主题通知。
+- 桌面另测鼠标点击标题栏的调色板图标以及 `Ctrl+,` 两条路径。先用 C++ 切换三套配色，再打开自动换行、空白和行尾。检查真实换行才出现折回箭头。试用另一款对齐字体，关闭并重开后检查设置，最后切回自动字体。Windows 须实测标题栏拖动、滚轮和系统主题通知。
 
 ## 代码编辑测试
 

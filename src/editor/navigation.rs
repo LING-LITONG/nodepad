@@ -1,10 +1,11 @@
 //! In-document navigation and syntax controls. All UI positions are one-based.
 use super::*;
 use gpui_kit::{
-    Anchor,
+    Anchor, Focusable,
+    base::TestSupportExt as _,
     component::{
         input::{Escape, Input, InputState, Position},
-        menu::{DropdownMenu, PopupMenuItem},
+        menu::DropdownMenu,
     },
 };
 
@@ -13,6 +14,7 @@ impl Editor {
         if matches!(self.activity, Activity::Prompt) {
             return;
         }
+        self.close_find(window, cx);
         let current = self.current().text.read(cx).cursor_position().line + 1;
         let input = self.jump.get_or_insert_with(|| {
             cx.new(|cx| InputState::new(window, cx).default_value(current.to_string()))
@@ -121,37 +123,15 @@ impl Editor {
     }
 
     fn language_menu(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let handle = cx.weak_entity();
-        let selected = self.current().language;
-        let ui = self.ui;
         Button::new("language")
             .ghost()
             .small()
             .compact()
-            .label(selected.label(ui))
-            .dropdown_caret(true)
-            .tooltip(ui.syntax())
-            .dropdown_menu_with_anchor(Anchor::BottomRight, move |menu, window, _| {
-                let max_height = (window.viewport_size().height - px(88.)).min(px(360.));
-                let mut menu = menu.scrollable(true).min_w(px(160.)).max_h(max_height);
-                for &language in language::LANGUAGES {
-                    let handle = handle.clone();
-                    menu = menu.item(
-                        PopupMenuItem::new(language.label(ui))
-                            .checked(selected == language)
-                            .on_click(move |_, window, cx| {
-                                let _ = handle.update(cx, |editor, cx| {
-                                    editor.set_language(language, window, cx);
-                                    editor
-                                        .current()
-                                        .text
-                                        .update(cx, |state, cx| state.focus(window, cx));
-                                });
-                            }),
-                    );
-                }
-                menu
-            })
+            .h(px(22.))
+            .icon(IconName::Code)
+            .label(self.current().language.label(self.ui))
+            .tooltip(self.ui.syntax())
+            .dropdown_menu_with_anchor(Anchor::BottomLeft, self.syntax_choices(cx))
     }
 
     pub(super) fn status_bar(
@@ -159,109 +139,116 @@ impl Editor {
         window: &Window,
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
-        let theme = cx.theme();
         let format = self.current().document.format;
-        let encoding = if format.bom { "UTF-8 BOM" } else { "UTF-8" };
+        let encoding = if self.current().save_bom {
+            "UTF-8 BOM"
+        } else {
+            "UTF-8"
+        };
         let endings = match format.endings {
             Endings::Lf => "LF",
             Endings::CrLf => "CRLF",
             Endings::Mixed => self.ui.mixed(),
         };
-        let wide = window.viewport_size().width >= px(550.);
-        let position = self.current().text.read(cx).cursor_position();
+        let state = self.current().text.read(cx);
+        let position = state.cursor_position();
         let (line, column) = (position.line + 1, position.character + 1);
-        let cursors = self.current().text.read(cx).selections().len();
+        let cursors = state.selections().len();
+        let width = window.viewport_size().width;
         let location = if cursors > 1 {
             self.ui.cursor_count(cursors)
-        } else if wide {
+        } else if width >= px(550.) {
             self.ui.position(line, column)
         } else {
             format!("{line}:{column}")
         };
-        let saving = matches!(self.activity, Activity::Saving { .. });
-
+        let tab = state.indent_tab_size();
+        let indent = if tab.hard_tabs {
+            "Tab"
+        } else {
+            self.ui.spaces()
+        };
+        let zoom = self.settings.appearance.font_size * 100 / crate::settings::DEFAULT_SIZE;
+        let ui = self.ui;
+        let item = |id| {
+            Button::new(id)
+                .small()
+                .compact()
+                .ghost()
+                .h(px(22.))
+                .text_xs()
+        };
+        let divider = || chrome::divider(cx);
+        let focus = state.focus_handle(cx);
         div()
+            .id("status-bar")
+            .test_support()
             .flex()
             .items_center()
-            .justify_between()
-            .h(px(34.))
+            .h(px(24.))
             .px_2()
             .flex_shrink_0()
             .border_t_1()
-            .border_color(theme.border)
-            .bg(theme.muted.opacity(0.4))
+            .border_color(cx.theme().border)
+            .bg(chrome::surface(cx))
             .text_xs()
-            .text_color(theme.muted_foreground)
+            .child(self.language_menu(cx))
+            .child(divider())
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .when(format.read_only(), |row| {
-                        row.child(Icon::new(IconName::Lock))
-                            .child(self.ui.read_only())
-                    })
-                    .when(!format.read_only(), |row| {
-                        row.child(
-                            Button::new("save")
-                                .ghost()
-                                .small()
-                                .compact()
-                                .icon(IconName::Save)
-                                .when(wide, |btn| {
-                                    btn.label(if saving {
-                                        self.ui.saving()
-                                    } else {
-                                        self.ui.save()
-                                    })
-                                })
-                                .tooltip(format!("{}  Ctrl+S", self.ui.save()))
-                                .on_click(cx.listener(|editor, _, window, cx| {
-                                    editor.save(SaveMode::Current, window, cx)
-                                })),
-                        )
-                        .child(
-                            Button::new("save-as")
-                                .ghost()
-                                .small()
-                                .compact()
-                                .when(wide, |btn| btn.label(self.ui.save_as()))
-                                .when(!wide, |btn| btn.icon(IconName::SavePen))
-                                .tooltip(format!("{}  Ctrl+Shift+S", self.ui.save_as()))
-                                .on_click(cx.listener(|editor, _, window, cx| {
-                                    editor.save(SaveMode::As, window, cx)
-                                })),
-                        )
-                    }),
+                item("location")
+                    .label(location)
+                    .tooltip(format!("{}  Ctrl+G", ui.go_to_line()))
+                    .on_click(cx.listener(|editor, _, window, cx| editor.open_jump(window, cx))),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(
-                        Button::new("location")
-                            .ghost()
-                            .small()
-                            .compact()
-                            .label(location)
-                            .tooltip(format!("{}  Ctrl+G", self.ui.go_to_line()))
-                            .on_click(
-                                cx.listener(|editor, _, window, cx| editor.open_jump(window, cx)),
-                            ),
-                    )
-                    .child(self.language_menu(cx))
-                    .when(wide, |row| {
-                        row.child(
-                            div()
-                                .ml_1()
-                                .pl_3()
-                                .pr_2()
-                                .border_l_1()
-                                .border_color(theme.border)
-                                .child(format!("{encoding}  ·  {endings}")),
-                        )
-                    }),
+            .child(div().flex_1())
+            .when(
+                matches!(self.activity, Activity::Saving { .. }) && width >= px(650.),
+                |bar| bar.child(ui.saving()).child(divider()),
             )
+            .when(width >= px(730.), |bar| {
+                bar.child(
+                    item("indent-status")
+                        .label(format!("{indent}: {}", tab.tab_size))
+                        .tooltip(ui.tab_width())
+                        .on_click(cx.listener(|editor, _, window, cx| {
+                            editor.toggle_appearance(window, cx)
+                        })),
+                )
+                .child(divider())
+            })
+            .when(width >= px(540.), |bar| {
+                bar.child(
+                    item("encoding-status")
+                        .label(encoding)
+                        .tooltip(ui.encoding())
+                        .dropdown_menu_with_anchor(Anchor::BottomRight, self.encoding_choices(cx)),
+                )
+                .child(divider())
+                .child(div().px_2().child(endings))
+                .child(divider())
+            })
+            .when(format.read_only(), |bar| {
+                bar.child(Icon::new(IconName::Lock).small())
+                    .when(width >= px(460.), |bar| bar.child(ui.read_only()))
+            })
+            .when(!format.read_only() && width >= px(730.), |bar| {
+                bar.child(div().px_2().child(ui.insert_mode()))
+            })
+            .when(width >= px(460.), |bar| {
+                bar.when(width >= px(730.) || format.read_only(), |bar| {
+                    bar.child(divider())
+                })
+                .child(
+                    item("zoom-status")
+                        .label(format!("{zoom}%"))
+                        .tooltip(ui.font_size())
+                        .dropdown_menu_with_anchor(Anchor::BottomRight, move |menu, _, _| {
+                            menu.action_context(focus.clone())
+                                .menu(ui.zoom_in(), Box::new(Zoom::In))
+                                .menu(ui.zoom_out(), Box::new(Zoom::Out))
+                                .menu(ui.zoom_reset(), Box::new(Zoom::Reset))
+                        }),
+                )
+            })
     }
 }

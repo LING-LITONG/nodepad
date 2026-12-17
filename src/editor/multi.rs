@@ -84,7 +84,7 @@ impl WordHighlights {
         let selection = state.selected_range();
         let selected = (!selection.is_empty()
             && !state.is_composing()
-            && !state.search_session().open
+            && !state.search_session().is_active()
             && text.len() <= AUTO_HIGHLIGHT_BYTES
             && state.selections().len() == 1)
             .then_some(selection);
@@ -103,7 +103,7 @@ impl WordHighlights {
             .map(|r| {
                 RangeDecoration::new(r)
                     .with_style(RangeDecorationStyle::Fill)
-                    .with_color(gpui_kit::rgb(0xe5a121).opacity(0.30).into())
+                    .with_color(gpui_kit::rgb(0x4b94df).opacity(0.23).into())
             })
             .collect();
         self.ranges.set(marks, cx);

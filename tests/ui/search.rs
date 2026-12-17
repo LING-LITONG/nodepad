@@ -13,10 +13,10 @@ impl Harness {
         self.type_text(cx, replacement);
     }
 
-    fn match_count(&self, cx: &TestAppContext) -> String {
+    pub(super) fn match_count(&self, cx: &TestAppContext) -> String {
         self.editor.read_with(cx, |editor, cx| {
             let search = editor.current().text.read(cx).search_session();
-            assert!(search.open);
+            assert!(search.is_active() && editor.current().find.is_some());
             search.matcher.label()
         })
     }

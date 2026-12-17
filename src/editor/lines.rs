@@ -46,7 +46,7 @@ impl Editor {
             .small()
             .compact()
             .label(ui.edit())
-            .dropdown_caret(true)
+            .px(px(8.))
             .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, window, cx| {
                 menu.action_context(focus.clone())
                     .scrollable(true)

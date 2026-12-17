@@ -25,9 +25,11 @@ use std::path::{Path, PathBuf};
 
 mod appearance;
 mod brackets;
+mod chrome;
 mod close;
 mod external;
 mod files;
+mod find;
 mod folds;
 mod indent;
 mod lines;
@@ -68,6 +70,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-}", FoldAction::Unfold, None),
         KeyBinding::new("ctrl-shift-[", FoldAction::Fold, None),
         KeyBinding::new("ctrl-shift-]", FoldAction::Unfold, None),
+        KeyBinding::new("f11", chrome::ViewAction::Focus, None),
         KeyBinding::new("ctrl-d", SelectWord::Next, None),
         KeyBinding::new("ctrl-shift-l", SelectWord::All, None),
         #[cfg(not(target_os = "windows"))]
@@ -118,6 +121,8 @@ enum Activity {
 struct Buffer {
     untitled: usize,
     document: Document,
+    save_bom: bool,
+    find: Option<find::FindBar>,
     text: Entity<EditorState>,
     language: Language,
     brackets: brackets::BracketMatch,
@@ -139,6 +144,8 @@ pub struct Editor {
     startup_error: Option<OpenError>,
     code_font: SharedString,
     appearance_open: bool,
+    focus_mode: bool,
+    collapsed_folders: std::collections::HashSet<PathBuf>,
     wheel_delta: f32,
     jump: Option<Entity<InputState>>,
     activity: Activity,
@@ -168,6 +175,7 @@ impl Buffer {
         let text = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language(language.id)
+                .line_number(!settings.layout.hide_numbers)
                 .tab_size(settings.tab_size(language, false))
                 .soft_wrap(settings.appearance.soft_wrap)
                 .show_whitespaces(settings.appearance.show_spaces)
@@ -215,6 +223,9 @@ impl Buffer {
                     folds::reveal_targets(&sender, cx);
                     tab.brackets.update(&sender, tab.language, cx);
                     tab.words.update(&sender, cx);
+                    if tab.find.is_some() {
+                        cx.notify();
+                    }
                 }
             });
         })
@@ -224,6 +235,8 @@ impl Buffer {
             untitled: 1,
             brackets: brackets::BracketMatch::new(&text, cx),
             words: multi::WordHighlights::new(&text, cx),
+            save_bom: document.format.bom,
+            find: None,
             document,
             text,
             language,
@@ -289,6 +302,8 @@ impl Editor {
             ui,
             startup_error,
             appearance_open: false,
+            focus_mode: false,
+            collapsed_folders: Default::default(),
             wheel_delta: 0.,
             jump: None,
             activity: Activity::Idle,
@@ -423,6 +438,17 @@ impl Render for Editor {
             )
             .on_drop(cx.listener(Self::drop_files))
             .on_action(cx.listener(Self::zoom))
+            .on_action(cx.listener(Self::change_layout))
+            .capture_action(cx.listener(
+                |editor, _: &gpui_kit::component::input::Search, window, cx| {
+                    editor.show_find(false, window, cx)
+                },
+            ))
+            .capture_action(cx.listener(
+                |editor, _: &gpui_kit::component::input::Replace, window, cx| {
+                    editor.show_find(true, window, cx)
+                },
+            ))
             .on_action(cx.listener(|editor, _: &ToggleAppearance, window, cx| {
                 editor.toggle_appearance(window, cx)
             }))
@@ -466,53 +492,16 @@ impl Render for Editor {
                             window.remove_window();
                         }
                     }))
-                    .child(
-                        // Keep the filename out of the bar's intrinsic width so
-                        // a long name cannot push the window controls off screen.
-                        div()
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .size_full()
-                            .flex()
-                            .items_center()
-                            .gap(if window.viewport_size().width < px(470.) {
-                                px(0.)
-                            } else {
-                                px(6.)
-                            })
-                            .pr_2()
-                            .min_w_0()
-                            .child(self.file_menu(cx))
-                            .child(self.edit_menu(cx))
-                            // Keep Windows caption dragging from swallowing the button release.
-                            .child(div().occlude().child(self.appearance_button(cx)))
-                            .when(window.viewport_size().width >= px(470.), |row| {
-                                row.child(
-                                    div().w(px(1.)).h(px(15.)).bg(theme.border).flex_shrink_0(),
-                                )
-                                .child(div().text_sm().child("Nodepad"))
-                            })
-                            .when_some(
-                                self.current()
-                                    .document
-                                    .path
-                                    .as_deref()
-                                    .and_then(Path::parent),
-                                |row, parent| {
-                                    row.child(
-                                        div()
-                                            .min_w_0()
-                                            .truncate()
-                                            .text_xs()
-                                            .text_color(theme.muted_foreground)
-                                            .child(parent.display().to_string()),
-                                    )
-                                },
-                            ),
-                    ),
+                    .h(px(32.))
+                    .child(self.menu_bar(window, cx)),
             )
-            .child(self.tab_bar(cx))
+            .when(self.toolbar() == crate::settings::Toolbar::Full, |column| {
+                column.child(self.full_toolbar(window, cx))
+            })
+            .when(
+                !self.focus_mode && !self.settings.layout.hide_tabs,
+                |column| column.child(self.tab_bar(cx)),
+            )
             .when_some(self.startup_error.as_ref(), |column, reason| {
                 column.child(
                     div()
@@ -540,6 +529,10 @@ impl Render for Editor {
                     .overflow_hidden()
                     .flex()
                     .relative()
+                    .when(
+                        self.settings.layout.file_tree && !self.focus_mode && !self.appearance_open,
+                        |body| body.child(self.file_tree(window, cx)),
+                    )
                     .child(
                         div()
                             .flex_1()
@@ -548,6 +541,16 @@ impl Render for Editor {
                             .relative()
                             .overflow_hidden()
                             .child(self.zoom_layer(cx))
+                            .when(self.current().find.is_some(), |area| {
+                                area.capture_action(cx.listener(
+                                    |editor, _: &gpui_kit::component::input::Escape, window, cx| {
+                                        if !editor.current().text.read(cx).is_composing() {
+                                            cx.stop_propagation();
+                                            editor.close_find(window, cx);
+                                        }
+                                    },
+                                ))
+                            })
                             .on_action(cx.listener(Self::edit_lines))
                             .on_action(cx.listener(Self::select_word))
                             .on_action(cx.listener(Self::change_fold))
@@ -583,17 +586,25 @@ impl Render for Editor {
                                     .bordered(false)
                                     .readonly(format.read_only())
                                     .font_family(self.code_font.clone())
+                                    .gutter_style(self.gutter(cx))
+                                    .line_height(relative(1.375))
                                     .text_size(px(self.settings.appearance.font_size as f32)),
                             )
                             .when(self.settings.appearance.show_endings, |area| {
                                 area.child(self.ending_marks())
                             }),
                     )
+                    .when_some(self.current().find.as_ref(), |area, bar| {
+                        area.child(self.find_bar(bar, cx))
+                    })
                     .when(self.appearance_open, |row| {
                         row.child(self.appearance_panel(window, cx))
                     }),
             )
-            .child(self.status_bar(window, cx))
+            .when(
+                !self.focus_mode && !self.settings.layout.hide_status,
+                |column| column.child(self.status_bar(window, cx)),
+            )
     }
 }
 

@@ -63,7 +63,7 @@ pub(super) fn reveal_targets(sender: &Entity<EditorState>, cx: &mut App) {
     let current = search
         .matcher
         .current()
-        .filter(|_| search.open)
+        .filter(|_| search.is_active())
         .and_then(|i| search.matcher.matched_ranges().get(i).cloned());
     let row = state.text().offset_to_point(state.cursor()).row;
     let header = folds

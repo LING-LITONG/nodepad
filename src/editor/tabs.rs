@@ -1,6 +1,6 @@
 //! Tabs keep their editor entity alive while another file is visible.
 use super::*;
-use gpui_kit::base::TestSupportExt as _;
+use gpui_kit::base::{StyledExt, TestSupportExt as _};
 use gpui_kit::{
     Anchor, EntityId, MouseButton,
     component::{
@@ -11,6 +11,61 @@ use gpui_kit::{
 };
 
 impl Buffer {
+    pub(super) fn file_icon(&self, cx: &App) -> gpui_kit::AnyElement {
+        if self.document.format.read_only() {
+            return Icon::new(IconName::Lock).size_4().into_any_element();
+        }
+        let dark = cx.theme().is_dark();
+        let (symbol, color, night) = match self.language.id {
+            "javascript" | "typescript" => {
+                let js = self.language.id == "javascript";
+                return div()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .justify_center()
+                    .size_4()
+                    .rounded(px(2.))
+                    .bg(rgb(if js { 0xffd426 } else { 0x2476c7 }))
+                    .text_color(rgb(if js { 0x2e2500 } else { 0xffffff }))
+                    .text_size(px(10.))
+                    .font_bold()
+                    .child(if js { "JS" } else { "TS" })
+                    .into_any_element();
+            }
+            "html" | "xml" => ("<>", 0xdc5705, 0xffad63),
+            "json" => ("{}", 0x6837df, 0xb69bff),
+            "css" => ("#", 0x145ed8, 0x77b0ff),
+            "rust" => ("rs", 0xb44112, 0xff9664),
+            "cpp" => ("C+", 0x1467be, 0x83bbfa),
+            "python" => ("py", 0x256b9f, 0x7cbefa),
+            "c" => ("C", 0x1665be, 0x77b0ff),
+            "markdown" => ("M", 0x347697, 0x81c2e3),
+            _ => {
+                return Icon::new(if self.language == PLAIN {
+                    IconName::FileText
+                } else {
+                    IconName::FileCode
+                })
+                .size_4()
+                .text_color(chrome::accent(cx))
+                .into_any_element();
+            }
+        };
+        div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(px(19.))
+            .flex_shrink_0()
+            .whitespace_nowrap()
+            .text_size(px(14.))
+            .text_color(rgb(if dark { night } else { color }))
+            .font_semibold()
+            .child(symbol)
+            .into_any_element()
+    }
+
     pub(super) fn filename(&self) -> Option<&str> {
         self.document.path.as_deref()?.file_name()?.to_str()
     }
@@ -35,7 +90,8 @@ impl Buffer {
     }
 
     pub(super) fn is_dirty(&self, cx: &App) -> bool {
-        self.text.read(cx).text() != self.document.text.as_str()
+        self.save_bom != self.document.format.bom
+            || self.text.read(cx).text() != self.document.text.as_str()
     }
 }
 
@@ -144,14 +200,7 @@ impl Editor {
             .as_ref()
             .map(|path| path.display().to_string())
             .unwrap_or_else(|| label.clone());
-        let accent = rgb(0x4285ea);
-        let icon = if tab.document.format.read_only() {
-            IconName::Lock
-        } else if tab.language == PLAIN {
-            IconName::FileText
-        } else {
-            IconName::FileCode
-        };
+        let accent = chrome::accent(cx);
         div()
             .id(("tab", id))
             .role(gpui_kit::Role::Tab)
@@ -162,7 +211,7 @@ impl Editor {
             .flex_shrink_0()
             .items_center()
             .h_full()
-            .min_w(px(112.))
+            .min_w(px(128.))
             .max_w(px(204.))
             .pl_3()
             .pr_1()
@@ -172,10 +221,12 @@ impl Editor {
             .border_r_1()
             .border_b_1()
             .border_color(theme.border)
-            .text_color(theme.muted_foreground)
+            .text_color(theme.foreground.opacity(0.88))
             .when(active, |row| {
                 row.bg(theme.background)
                     .border_b_0()
+                    .rounded_t_md()
+                    .overflow_hidden()
                     .text_color(theme.foreground)
                     .child(
                         div()
@@ -183,7 +234,7 @@ impl Editor {
                             .top_0()
                             .left_0()
                             .w_full()
-                            .h(px(2.))
+                            .h(px(3.))
                             .bg(accent),
                     )
             })
@@ -194,7 +245,7 @@ impl Editor {
                 style
                     .bg(cx.theme().accent)
                     .border_l_2()
-                    .border_color(rgb(0x4285ea))
+                    .border_color(chrome::accent(cx))
             })
             .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
             .on_click(cx.listener(move |editor, _, window, cx| editor.switch_to(index, window, cx)))
@@ -217,12 +268,15 @@ impl Editor {
                     editor.reorder(drag.id, index, cx)
                 }),
             )
+            .child(tab.file_icon(cx))
             .child(
-                Icon::new(icon)
-                    .small()
-                    .when(active, |icon| icon.text_color(accent)),
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .when(active, |label| label.font_semibold())
+                    .child(label),
             )
-            .child(div().flex_1().min_w_0().truncate().child(label))
             .when(tab.dirty, |row| {
                 row.child(div().flex_shrink_0().size(px(6.)).rounded_full().bg(accent))
             })
@@ -247,10 +301,12 @@ impl Editor {
         div()
             .flex()
             .items_center()
-            .h(px(36.))
+            .h(px(34.))
+            .pt(px(2.))
+            .pl(px(3.))
             .flex_shrink_0()
             .w_full()
-            .bg(theme.muted)
+            .bg(chrome::surface(cx))
             .child(
                 div()
                     .id("tab-strip")
@@ -258,7 +314,6 @@ impl Editor {
                     .aria_label(self.ui.open_documents())
                     .flex()
                     .h_full()
-                    .flex_1()
                     .min_w_0()
                     .overflow_x_scroll()
                     .track_scroll(&self.tab_scroll)
@@ -278,35 +333,14 @@ impl Editor {
                             .iter()
                             .enumerate()
                             .map(|(i, tab)| self.tab(i, tab, cx)),
-                    )
-                    .child(
-                        div()
-                            .id("tab-empty")
-                            .test_support()
-                            .flex_1()
-                            .min_w(px(18.))
-                            .h_full()
-                            .border_b_1()
-                            .border_color(theme.border)
-                            .on_click(cx.listener(
-                                |editor, event: &gpui_kit::ClickEvent, window, cx| {
-                                    if event.click_count() == 2 {
-                                        editor.new_tab(window, cx);
-                                    }
-                                },
-                            ))
-                            .on_drop(cx.listener(|editor, drag: &TabDrag, _, cx| {
-                                editor.reorder(drag.id, editor.tabs.len() - 1, cx)
-                            })),
                     ),
             )
             .child(
                 div()
                     .flex()
-                    .items_center()
                     .h_full()
-                    .gap_1()
-                    .px_1()
+                    .items_center()
+                    .flex_shrink_0()
                     .border_b_1()
                     .border_color(theme.border)
                     .child(
@@ -319,7 +353,50 @@ impl Editor {
                             .on_click(
                                 cx.listener(|editor, _, window, cx| editor.new_tab(window, cx)),
                             ),
+                    ),
+            )
+            .child(
+                div()
+                    .id("tab-empty")
+                    .test_support()
+                    .flex_1()
+                    .min_w(px(18.))
+                    .h_full()
+                    .border_b_1()
+                    .border_color(theme.border)
+                    .on_click(
+                        cx.listener(|editor, event: &gpui_kit::ClickEvent, window, cx| {
+                            if event.click_count() == 2 {
+                                editor.new_tab(window, cx);
+                            }
+                        }),
                     )
+                    .on_drop(cx.listener(|editor, drag: &TabDrag, _, cx| {
+                        editor.reorder(drag.id, editor.tabs.len() - 1, cx)
+                    })),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .h_full()
+                    .gap_1()
+                    .px_1()
+                    .border_b_1()
+                    .border_color(theme.border)
+                    .when(self.toolbar() != crate::settings::Toolbar::Full, |row| {
+                        row.child(
+                            Button::new("tree-toggle")
+                                .ghost()
+                                .small()
+                                .icon(IconName::PanelLeft)
+                                .accessibility_label(self.ui.show_tree())
+                                .tooltip(self.ui.show_tree())
+                                .on_click(cx.listener(|editor, _, window, cx| {
+                                    editor.change_layout(&chrome::ViewAction::Tree, window, cx)
+                                })),
+                        )
+                    })
                     .child(self.tab_menu(cx)),
             )
     }
@@ -329,7 +406,7 @@ impl Editor {
         Button::new("list-tabs")
             .small()
             .ghost()
-            .icon(IconName::ChevronDown)
+            .icon(IconName::Ellipsis)
             .accessibility_label(self.ui.all_tabs())
             .tooltip(self.ui.all_tabs())
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {

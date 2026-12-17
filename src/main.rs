@@ -30,7 +30,29 @@ icon_assets!(
         X,
         Plus,
         Braces,
-        ListIndentIncrease
+        ListIndentIncrease,
+        File,
+        Undo2,
+        Redo2,
+        Scissors,
+        Copy,
+        Clipboard,
+        Search,
+        Replace,
+        ListIndentDecrease,
+        CopySlash,
+        CaseSensitive,
+        WholeWord,
+        ReplaceAll,
+        ArrowUp,
+        ArrowDown,
+        Pilcrow,
+        TextWrap,
+        Code,
+        Ellipsis,
+        PanelLeft,
+        Palette,
+        ChevronRight,
     ]
 );
 
@@ -38,6 +60,12 @@ struct AppAssets;
 
 impl AssetSource for AppAssets {
     fn load(&self, path: &str) -> gpui_kit::Result<Option<std::borrow::Cow<'static, [u8]>>> {
+        if path == "save.svg" {
+            return Ok(Some(include_bytes!("save.svg").as_slice().into()));
+        }
+        if path == "nodepad.svg" {
+            return Ok(Some(include_bytes!("nodepad.svg").as_slice().into()));
+        }
         match EditorIcons.load(path)? {
             Some(icon) => Ok(Some(icon)),
             None => Assets.load(path),
@@ -74,7 +102,13 @@ fn main() {
             })
             .detach();
 
-            let bounds = Bounds::centered(None, size(px(840.), px(560.)), cx);
+            let mut initial_size = size(px(1040.), px(680.));
+            if let Some(display) = cx.primary_display() {
+                let area = display.visible_bounds().size;
+                initial_size.width = initial_size.width.min(area.width * 0.94).max(px(360.));
+                initial_size.height = initial_size.height.min(area.height * 0.94).max(px(220.));
+            }
+            let bounds = Bounds::centered(None, initial_size, cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(360.), px(220.))),
@@ -195,6 +229,9 @@ mod tests {
 #[test]
 fn window_icons_are_available_offline() {
     use gpui_kit::{AssetSource, assets::IconName::*};
+    for asset in ["nodepad.svg", "save.svg"] {
+        assert!(AppAssets.load(asset).unwrap().is_some());
+    }
     for icon in [
         FileText,
         FileCode,
@@ -208,6 +245,28 @@ fn window_icons_are_available_offline() {
         Settings,
         Braces,
         ListIndentIncrease,
+        File,
+        Undo2,
+        Redo2,
+        Scissors,
+        Copy,
+        Clipboard,
+        Search,
+        Replace,
+        ListIndentDecrease,
+        CopySlash,
+        CaseSensitive,
+        WholeWord,
+        ReplaceAll,
+        ArrowUp,
+        ArrowDown,
+        Pilcrow,
+        TextWrap,
+        Code,
+        Ellipsis,
+        PanelLeft,
+        Palette,
+        ChevronRight,
         Close,
         Check,
         ChevronDown,

@@ -66,7 +66,7 @@ fn tabs_keep_selected_item_in_view_when_window_shrinks(cx: &mut TestAppContext) 
 }
 
 impl Harness {
-    fn resize(&self, cx: &mut TestAppContext, width: f32, height: f32) {
+    pub(super) fn resize(&self, cx: &mut TestAppContext, width: f32, height: f32) {
         cx.simulate_window_resize(self.window, gpui_kit::size(px(width), px(height)));
         cx.run_until_parked();
         self.update(cx, |window, cx| window.render_frame(cx));
@@ -76,6 +76,7 @@ impl Harness {
 #[gpui_kit::test]
 fn status_controls_fit_without_overlap_across_widths_and_locales(cx: &mut TestAppContext) {
     let h = Harness::new(cx, Document::default());
+    h.toolbar_mode(cx, 0);
     h.type_text(cx, "中文");
     for locale in ["简体中文", "English"] {
         h.change_language(cx, locale);
@@ -83,7 +84,10 @@ fn status_controls_fit_without_overlap_across_widths_and_locales(cx: &mut TestAp
             h.resize(cx, width, 220.);
             h.update(cx, |window, _| {
                 let mut right = px(0.);
-                for id in ["save", "save-as", "location", "language"] {
+                for id in ["save", "save-as", "language", "location"] {
+                    if id == "language" {
+                        right = px(0.);
+                    }
                     let button = window.find(id);
                     let bounds = button.bounds();
                     assert!(
@@ -110,6 +114,7 @@ fn compact_save_icons_still_write_to_the_requested_paths(cx: &mut TestAppContext
     fs::write(&path, "old").unwrap();
     let h = Harness::new(cx, crate::document::load(&path).unwrap());
     h.change_language(cx, "English");
+    h.toolbar_mode(cx, 0);
     h.resize(cx, 360., 220.);
     h.press(cx, "x");
     h.click(cx, "save");

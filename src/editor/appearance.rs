@@ -27,8 +27,24 @@ impl Appearance {
         };
         // Restore the complete registered theme before applying syntax overrides.
         Theme::change(mode, Some(window), cx);
-        let colors = match (self.palette, mode.is_dark()) {
-            (Palette::Classic, _) => return,
+        let dark = mode.is_dark();
+        Theme::update(cx, |theme| {
+            let color = |light, night| {
+                gpui_kit::Hsla::from(gpui_kit::rgb(if dark { night } else { light }))
+            };
+            theme.colors.caret = color(0x008b79, 0x65d8c3);
+            theme.colors.title_bar = color(0xebeef1, 0x252932);
+            theme.colors.title_bar_border = color(0xdde1e6, 0x383e48);
+            theme.colors.selection = color(0xffcc63, 0xbb8518).opacity(0.43);
+            let style = &mut Arc::make_mut(&mut theme.highlight_theme).style;
+            style.editor_active_line = Some(color(0xe3f5f0, 0x1f3a3c));
+            style.editor_gutter_background = Some(color(0xf8f9fb, 0x20232a));
+        });
+        let colors = match (self.palette, dark) {
+            (Palette::Classic, true) => return,
+            (Palette::Classic, false) => [
+                "#8100be", "#007d66", "#0050bc", "#b7440a", "#367341", "#184896",
+            ],
             (Palette::Lagoon, false) => [
                 "#075eb5", "#007369", "#8040a0", "#a24011", "#586e7b", "#165f80",
             ],
@@ -76,12 +92,13 @@ impl EditorSettings {
 
 impl Editor {
     pub(super) fn toggle_appearance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_find(window, cx);
         self.appearance_open = !self.appearance_open;
         self.focus_text(window, cx);
         cx.notify();
     }
 
-    fn change_view(
+    pub(super) fn change_view(
         &mut self,
         change: impl FnOnce(&mut Appearance),
         window: &mut Window,

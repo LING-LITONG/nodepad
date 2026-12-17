@@ -179,7 +179,7 @@ impl Editor {
             .small()
             .compact()
             .label(ui.file())
-            .dropdown_caret(true)
+            .px(px(8.))
             .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, window, cx| {
                 let paths = handle
                     .update(cx, |editor, _| {

@@ -42,6 +42,7 @@ impl Editor {
             ))
         } else {
             if mode == SaveMode::Current
+                && self.current().save_bom == self.current().document.format.bom
                 && snapshot == self.current().document.text
                 && self.current().external.is_none()
                 && self.current().dismissed.is_none()
@@ -67,7 +68,10 @@ impl Editor {
             .filter(|(i, _)| choosing && *i != self.active)
             .filter_map(|(_, tab)| tab.document.path.clone())
             .collect();
-        let format = self.current().document.format;
+        let format = crate::document::Format {
+            bom: self.current().save_bom,
+            ..self.current().document.format
+        };
         let baseline = self.current().document.version;
         cx.spawn_in(window, async move |this, cx| {
             let result: Result<SaveResult, String> = async {

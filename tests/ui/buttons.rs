@@ -28,6 +28,7 @@ fn cancelled_save_as_button_keeps_original_destination(cx: &mut TestAppContext) 
     let file = dir.path().join("原件.txt");
     fs::write(&file, "old").unwrap();
     let h = Harness::new(cx, crate::document::load(&file).unwrap());
+    h.toolbar_mode(cx, 0);
     h.press(cx, "x");
     h.click(cx, "save-as");
     select_destination(cx, None);
@@ -45,6 +46,7 @@ fn failed_save_as_button_can_retry_to_a_new_path(cx: &mut TestAppContext) {
     let copy = dir.path().join("copy.py");
     fs::write(&file, "pass").unwrap();
     let h = Harness::new(cx, crate::document::load(&file).unwrap());
+    h.toolbar_mode(cx, 0);
     h.press(cx, "x");
     h.click(cx, "save-as");
     select_destination(cx, Some(&dir.path().join("missing/copy.py")));
