@@ -207,3 +207,24 @@ fn dropping_a_file_on_settings_cannot_replace_the_document(cx: &mut TestAppConte
     drop_files(&h, vec![path], cx);
     assert_eq!(h.value(cx), "other");
 }
+
+#[gpui_kit::test]
+fn settings_support_arrow_keys_and_space_without_editing_text(cx: &mut TestAppContext) {
+    let h = Harness::new(cx, Document::default());
+    h.open_settings(cx);
+    h.click(cx, "English");
+    h.press(cx, "left");
+    assert_eq!(h.title(cx), "未命名");
+    h.press(cx, "right");
+    assert_eq!(h.title(cx), "Untitled");
+    h.press(cx, "tab");
+    h.press(cx, "space");
+    h.update(cx, |window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("settings-auto-close").checked(), Some(false));
+        assert_eq!(window.find("settings-indent-guides").checked(), Some(true));
+    });
+    h.press(cx, "escape");
+    h.press(cx, "a");
+    assert_eq!(h.value(cx), "a");
+}

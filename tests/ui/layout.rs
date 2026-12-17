@@ -193,3 +193,56 @@ fn minimum_window_can_reach_settings_and_switch_language(cx: &mut TestAppContext
     h.change_language(cx, "简体中文");
     assert_eq!(h.title(cx), "未命名 *");
 }
+
+#[gpui_kit::test]
+fn settings_choices_and_switch_rows_stay_aligned_in_both_languages(cx: &mut TestAppContext) {
+    let h = Harness::new(cx, Document::default());
+    h.open_settings(cx);
+    for (width, height) in [(840., 560.), (360., 560.), (360., 220.), (840., 260.)] {
+        h.resize(cx, width, height);
+        for language in ["English", "简体中文"] {
+            h.click(cx, language);
+            h.update(cx, |window, cx| {
+                window.render_frame(cx);
+                let dialog = window.within("dialog");
+                let panel = dialog.find("surface").bounds();
+                let [zh, en, pairs, guides] = [
+                    "简体中文",
+                    "English",
+                    "settings-auto-close",
+                    "settings-indent-guides",
+                ]
+                .map(|id| {
+                    let button = dialog.find(id);
+                    let b = button.bounds();
+                    assert!(
+                        button.visible()
+                            && b.left() >= panel.left()
+                            && b.right() <= panel.right()
+                            && b.top() >= panel.top()
+                            && b.bottom() <= panel.bottom(),
+                        "{id} {b:?} in {panel:?}"
+                    );
+                    b
+                });
+                assert!(zh.right() < en.left() && zh.top() == en.top());
+                assert!(
+                    zh.size.width >= px(120.) && zh.size.height >= px(28.),
+                    "{zh:?}"
+                );
+                assert!((zh.size.width - en.size.width).abs() <= px(1.));
+                assert!(en.bottom() <= pairs.top() && pairs.bottom() <= guides.top());
+                for row in [pairs, guides] {
+                    assert!((row.left() - zh.left()).abs() <= px(1.));
+                    assert!((row.right() - en.right()).abs() <= px(1.));
+                }
+                assert_eq!(dialog.find(language).checked(), Some(true));
+                let mut track = |id: &'static str| window.within(id).find("switch-track").bounds();
+                let top = track("settings-auto-close");
+                let bottom = track("settings-indent-guides");
+                assert_eq!(top.right(), bottom.right(), "{language} {width}×{height}");
+                assert!(top.right() <= pairs.right() && bottom.right() <= guides.right());
+            });
+        }
+    }
+}

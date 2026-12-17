@@ -82,6 +82,8 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 
 偏好保存在 `dirs::data_local_dir()` 下的 `Nodepad/locale`。只在切换时写入语言代码，通过同目录临时文件替换，独立于最近记录。用 `cargo test --locked i18n` 检查偏好读写，用 `cargo test --locked editor::tests::locale` 检查设置页、撤销、英文保存冲突与错误后的焦点。用 `cargo test --locked minimum_window_can_reach_settings` 验证最小窗口。测试不会改写用户的真实设置。
 
+用 `cargo test --locked settings_choices` 检查中英文在常规、窄、矮和最小窗口中语言选项的等宽布局和两个开关的实际位置。用 `cargo test --locked settings_support_arrow_keys` 检查方向键、Tab、空格以及退出设置后正文焦点的恢复。
+
 ## 窗口测试
 
 [窗口用例](../tests/ui/mod.rs)从 `src/editor.rs` 的 `#[cfg(test)]` 入口加载，可以读取当前标签和选区。新增用例在 `tests/ui/` 下按功能分组，在 `mod.rs` 注册模块即可。基础单元测试保留在对应的源码模块。
