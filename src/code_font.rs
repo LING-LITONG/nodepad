@@ -1,9 +1,27 @@
 //! Choose the text area's font independently of menus and the window title.
 use gpui_kit::{App, Pixels, SharedString, component::Theme, font, px};
 
-pub const SIZE: Pixels = px(16.);
+const SIZE: Pixels = px(crate::settings::DEFAULT_SIZE as f32);
 
-pub fn select(cx: &App) -> SharedString {
+fn aligned(name: &str, cx: &App) -> bool {
+    let fonts = cx.text_system();
+    let id = fonts.resolve_font(&font(name));
+    id != fonts.resolve_font(&font("nodepad-missing-font"))
+        && fits_code_grid(|ch| fonts.layout_width(id, SIZE, ch))
+}
+
+pub fn choices(cx: &App) -> Vec<String> {
+    cx.text_system()
+        .all_font_names()
+        .into_iter()
+        .filter(|name| !name.starts_with(['@', '.']) && aligned(name, cx))
+        .collect()
+}
+
+pub fn select(selected: Option<&str>, cx: &App) -> SharedString {
+    if let Some(name) = selected.filter(|name| !name.is_empty() && aligned(name, cx)) {
+        return name.to_owned().into();
+    }
     let preferred = std::env::current_exe()
         .ok()
         .and_then(|path| std::fs::read_to_string(path.with_file_name("nodepad-font.txt")).ok())
@@ -11,10 +29,7 @@ pub fn select(cx: &App) -> SharedString {
     let fonts = cx.text_system();
     let missing = fonts.resolve_font(&font("nodepad-missing-font"));
     // Measure actual advances, including font substitution for CJK glyphs.
-    if let Some(family) = aligned_family(&preferred, |name| {
-        let id = fonts.resolve_font(&font(name));
-        id != missing && fits_code_grid(|ch| fonts.layout_width(id, SIZE, ch))
-    }) {
+    if let Some(family) = aligned_family(&preferred, |name| aligned(name, cx)) {
         return family.to_owned().into();
     }
 

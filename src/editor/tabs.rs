@@ -56,7 +56,7 @@ impl Editor {
         if !matches!(self.activity, Activity::Idle) {
             return;
         }
-        let mut tab = Buffer::new(Document::default(), self.settings, window, cx);
+        let mut tab = Buffer::new(Document::default(), &self.settings, window, cx);
         tab.untitled = self
             .tabs
             .iter()
@@ -74,7 +74,7 @@ impl Editor {
         self.tabs.remove(index);
         if self.tabs.is_empty() {
             self.tabs
-                .push(Buffer::new(Document::default(), self.settings, window, cx));
+                .push(Buffer::new(Document::default(), &self.settings, window, cx));
             self.placeholder = true;
         }
         let next = if index < self.active {

@@ -92,6 +92,11 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 - 测试窗口模拟鼠标和键盘，文件使用临时目录。系统文件框、输入法候选框、字体和图标的实际绘制仍需在桌面核对。
 - 用 `Harness::menu` 按弹出菜单中的可见文案点击选项。若长菜单打开时目标在可见区域外，先在可见项上滚动，再调用 `click_menu_item`。示例见[窄窗口标签列表](../tests/ui/layout.rs)。
 
+## 外观测试
+
+- `cargo test --locked appearance` 运行[面板交互](../tests/ui/appearance.rs)和偏好用例，检查窗口实际行高、只读缩放、窄窗口控件、切换主题和配色、不同语法的 Tab 宽度、保存字节与偏好回退。
+- 桌面另测鼠标点击标题栏“外观”以及 `Ctrl+,` 两条路径。先用 C++ 切换三套配色，再打开自动换行、空白和行尾。检查真实换行才出现折回箭头。试用另一款对齐字体，关闭并重开后检查设置，最后切回自动字体。Windows 须实测标题栏拖动、滚轮和系统主题通知。
+
 ## 代码编辑测试
 
 - 运行 `cargo test --locked editor::tests::multi` 和 `cargo test --locked editor::tests::folds`，检查选区、撤销和保存、只读、组字、折叠菜单、跳行及查找联动。桌面验证还要检查 `Alt+单击` 的位置和 `Ctrl+Shift+[` 的实际键值。折叠后从标题行按向下键再编辑，对照磁盘行号确认跳过隐藏行。
@@ -134,7 +139,8 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 - `src/editor/save.rs` 处理保存快照、排队、另存路径冲突和保存后的关闭。`src/editor/external.rs` 处理外部变化、重新加载和保存冲突。
 - `src/recent.rs` 用 `dirs::data_local_dir()` 定位用户数据目录，以 JSON 路径数组存储最近记录。位置和清空操作见[使用说明](usage.md#打开和切换文件)。
 - `src/editor/lines.rs` 在正文获得焦点时处理行命令。按 UTF-8 字节偏移计算选区和相邻行，调用 GPUI 输入接口前转换为 UTF-16 偏移。将受影响的区域一次替换，保留撤销前的选区。行注释符号由 `src/language.rs` 按当前语法提供。
-- `src/settings.rs` 用 Serde 读写本地数据目录下的 `Nodepad/editor.json`。字段为 `auto_close` 和 `indent_guides`。编辑设置与界面语言共用临时文件替换逻辑。创建、重新加载及切换语法时按 `Language::is_code` 应用 GPUI 补全和参考线设置。
+- `src/settings.rs` 用 Serde 读写本地数据目录下的 `Nodepad/editor.json`。保留 `auto_close` 和 `indent_guides`，新增 `appearance`，包含 `theme`、`palette`、`font`、`font_size`、`tab_width`、`soft_wrap`、`show_spaces` 和 `show_endings`。宽度 0 表示按语法选择。外观段格式错误时单独恢复默认值。编辑设置与界面语言共用临时文件替换逻辑。创建、重新加载及切换语法时按 `Language::is_code` 应用 GPUI 补全和参考线设置。
+- `src/editor/appearance.rs` 管理主题、代码配色和跨标签显示设置。仅在系统模式响应系统外观通知。捕获正文内的 Ctrl 滚轮事件，避免缩放同时滚动。面板位于 `src/editor/appearance/panel.rs`，行尾绘制位于 `src/editor/appearance/endings.rs`，根据可见正文的物理行末坐标绘制折回箭头，跳过折叠区域。
 - `src/editor/multi.rs` 用 `unicode-ident` 的 XID_Continue 判断标识符边界。按 UTF-8 字节从 Rope 逐字扫描，复用 GPUI 多选区与撤销机制。独立的范围标记随编辑失效，避免修改查找会话。自动高亮限制文档大小和标记数量，主动选择超过 1,000 项时保留原选区，防止只改掉一部分匹配。
 - `src/editor/folds.rs` 用组件的语法折叠候选和显示映射处理当前块、全部折叠或展开。点击行号旁箭头后检查光标是否被隐藏。跳行与选词先展开目标所在的范围。桌面后端可能把 Shift 加方括号转换成大括号，两种事件都绑定到同一操作。
 - `src/editor/brackets.rs` 按标签缓存 Tree-sitter 语法树。通过 `InputEditsEvent` 更新字节与行列偏移，切换语法时丢弃缓存。仅当单光标靠近括号时才按需从 Rope 分块解析，复用组件注册的语法。解析进度回调以 5 毫秒为预算，超时后跳过当前版本的高亮，下次编辑后可重试。用 `RangeDecorationCollection` 标记同一语法节点的两个定界符，范围变化时才通知重绘。

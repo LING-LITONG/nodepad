@@ -12,7 +12,7 @@ use document::Document;
 use gpui_kit::{
     AppContext, AssetSource, Bounds, WindowBounds, WindowOptions,
     assets::{Assets, icon_assets},
-    component::{Theme, TitleBar},
+    component::TitleBar,
     px, size,
 };
 use i18n::UiLanguage;
@@ -70,12 +70,6 @@ fn main() {
                 ..TitleBar::window_options()
             };
             let opening = gpui_kit::open_window(options, cx, move |window, cx| {
-                Theme::sync_system_appearance(Some(window), cx);
-                window
-                    .observe_window_appearance(|window, cx| {
-                        Theme::sync_system_appearance(Some(window), cx);
-                    })
-                    .detach();
                 cx.new(|cx| {
                     let mut editor = editor::Editor::start(initial, ui, window, cx);
                     if !paths.is_empty() {

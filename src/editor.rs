@@ -23,6 +23,7 @@ use gpui_kit::{
 };
 use std::path::{Path, PathBuf};
 
+mod appearance;
 mod brackets;
 mod close;
 mod external;
@@ -35,6 +36,7 @@ mod navigation;
 mod save;
 mod tabs;
 
+use appearance::Zoom;
 use folds::FoldAction;
 use lines::LineAction;
 use multi::SelectWord;
@@ -50,6 +52,7 @@ gpui_kit::actions!(
         NextTab,
         PreviousTab,
         CloseTab,
+        ToggleAppearance,
         ToggleAutoClose,
         ToggleIndentGuides
     ]
@@ -74,6 +77,12 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("alt-down", LineAction::Down, None),
         KeyBinding::new("ctrl-shift-d", LineAction::Duplicate, None),
         KeyBinding::new("ctrl-shift-k", LineAction::Delete, None),
+        KeyBinding::new("ctrl-,", ToggleAppearance, None),
+        KeyBinding::new("ctrl-=", Zoom::In, None),
+        KeyBinding::new("ctrl-shift-=", Zoom::In, None),
+        KeyBinding::new("ctrl-+", Zoom::In, None),
+        KeyBinding::new("ctrl--", Zoom::Out, None),
+        KeyBinding::new("ctrl-0", Zoom::Reset, None),
         KeyBinding::new("ctrl-n", NewFile, None),
         KeyBinding::new("ctrl-tab", NextTab, None),
         KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
@@ -127,13 +136,15 @@ pub struct Editor {
     settings: EditorSettings,
     startup_error: Option<OpenError>,
     code_font: SharedString,
+    appearance_open: bool,
+    wheel_delta: f32,
     jump: Option<Entity<InputState>>,
     activity: Activity,
 }
 
 impl EditorSettings {
     fn apply(
-        self,
+        &self,
         state: &mut EditorState,
         language: Language,
         window: &mut Window,
@@ -147,7 +158,7 @@ impl EditorSettings {
 impl Buffer {
     fn new(
         document: Document,
-        settings: EditorSettings,
+        settings: &EditorSettings,
         window: &mut Window,
         cx: &mut Context<Editor>,
     ) -> Self {
@@ -155,7 +166,9 @@ impl Buffer {
         let text = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language(language.id)
-                .tab_size(language.tab_size(false))
+                .tab_size(settings.tab_size(language, false))
+                .soft_wrap(settings.appearance.soft_wrap)
+                .show_whitespaces(settings.appearance.show_spaces)
                 .auto_close(settings.auto_close && language.is_code())
                 .indent_guides(settings.indent_guides && language.is_code())
                 .smart_indent(language.is_code())
@@ -255,17 +268,26 @@ impl Editor {
             recent.record(path);
         }
         let settings = EditorSettings::load();
+        settings.appearance.apply_theme(window, cx);
+        cx.observe_window_appearance(window, |editor, window, cx| {
+            if editor.settings.appearance.theme == crate::settings::ColorMode::System {
+                editor.settings.appearance.apply_theme(window, cx);
+            }
+        })
+        .detach();
         let mut editor = Self {
-            settings,
             recent,
             dragging: None,
             placeholder: document.path.is_none() && document.text.is_empty(),
-            tabs: vec![Buffer::new(document, settings, window, cx)],
+            code_font: crate::code_font::select(settings.appearance.font.as_deref(), cx),
+            tabs: vec![Buffer::new(document, &settings, window, cx)],
+            settings,
             active: 0,
             tab_scroll: gpui_kit::ScrollHandle::new(),
             ui,
             startup_error,
-            code_font: crate::code_font::select(cx),
+            appearance_open: false,
+            wheel_delta: 0.,
             jump: None,
             activity: Activity::Idle,
         };
@@ -284,7 +306,7 @@ impl Editor {
             text.unfold_all(cx);
             text.set_folding(language.is_code(), window, cx);
             text.set_highlighter(language.id, cx);
-            text.set_tab_size(language.tab_size(false), cx);
+            text.set_tab_size(self.settings.tab_size(language, false), cx);
             text.set_smart_indent(language.is_code(), window, cx);
             self.settings.apply(text, language, window, cx);
         });
@@ -297,6 +319,10 @@ impl Editor {
                 self.settings.apply(text, tab.language, window, cx)
             });
         }
+        self.save_settings(window, cx);
+    }
+
+    fn save_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Err(err) = self.settings.persist() {
             self.show_error(self.ui.settings_failed(), &err.to_string(), window, cx);
         }
@@ -392,6 +418,10 @@ impl Render for Editor {
                 }),
             )
             .on_drop(cx.listener(Self::drop_files))
+            .on_action(cx.listener(Self::zoom))
+            .on_action(cx.listener(|editor, _: &ToggleAppearance, window, cx| {
+                editor.toggle_appearance(window, cx)
+            }))
             .on_action(cx.listener(|editor, _: &ToggleAutoClose, window, cx| {
                 editor.settings.auto_close = !editor.settings.auto_close;
                 editor.apply_settings(window, cx);
@@ -441,12 +471,20 @@ impl Render for Editor {
                             .size_full()
                             .flex()
                             .items_center()
-                            .gap_2()
+                            .gap(if window.viewport_size().width < px(470.) {
+                                px(0.)
+                            } else {
+                                px(6.)
+                            })
                             .pr_2()
                             .min_w_0()
                             .child(self.file_menu(cx))
                             .child(self.edit_menu(cx))
-                            .child(self.ui_language_menu(cx))
+                            // Keep Windows caption dragging from swallowing the button release.
+                            .child(div().occlude().child(self.appearance_button(cx)))
+                            .child(
+                                self.ui_language_menu(window.viewport_size().width < px(470.), cx),
+                            )
                             .when(window.viewport_size().width >= px(470.), |row| {
                                 row.child(
                                     div().w(px(1.)).h(px(15.)).bg(theme.border).flex_shrink_0(),
@@ -498,43 +536,60 @@ impl Render for Editor {
                     .flex_1()
                     .min_h_0()
                     .overflow_hidden()
-                    .on_action(cx.listener(Self::edit_lines))
-                    .on_action(cx.listener(Self::select_word))
-                    .on_action(cx.listener(Self::change_fold))
-                    .capture_action(cx.listener(|editor, _: &AddCursorAbove, _, cx| {
-                        if editor.current().text.read(cx).is_composing() {
-                            cx.stop_propagation();
-                        }
-                    }))
-                    .capture_action(cx.listener(|editor, _: &AddCursorBelow, _, cx| {
-                        if editor.current().text.read(cx).is_composing() {
-                            cx.stop_propagation();
-                        }
-                    }))
-                    .capture_action(cx.listener(|editor, _: &IndentInline, window, cx| {
-                        editor.indent_lines(LineAction::Indent, true, window, cx)
-                    }))
-                    .capture_action(cx.listener(|editor, _: &OutdentInline, window, cx| {
-                        editor.indent_lines(LineAction::Outdent, false, window, cx)
-                    }))
-                    .capture_action(cx.listener(|editor, _: &Indent, window, cx| {
-                        editor.indent_lines(LineAction::Indent, false, window, cx)
-                    }))
-                    .capture_action(cx.listener(|editor, _: &Outdent, window, cx| {
-                        editor.indent_lines(LineAction::Outdent, false, window, cx)
-                    }))
-                    .capture_action(cx.listener(Self::before_enter))
+                    .flex()
+                    .relative()
                     .child(
-                        CodeEditor::new(&self.current().text)
-                            .aria_label(self.ui.contents())
-                            .w_full()
-                            .h(relative(1.))
-                            .appearance(false)
-                            .bordered(false)
-                            .readonly(format.read_only())
-                            .font_family(self.code_font.clone())
-                            .text_size(crate::code_font::SIZE),
-                    ),
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .relative()
+                            .overflow_hidden()
+                            .child(self.zoom_layer(cx))
+                            .on_action(cx.listener(Self::edit_lines))
+                            .on_action(cx.listener(Self::select_word))
+                            .on_action(cx.listener(Self::change_fold))
+                            .capture_action(cx.listener(|editor, _: &AddCursorAbove, _, cx| {
+                                if editor.current().text.read(cx).is_composing() {
+                                    cx.stop_propagation();
+                                }
+                            }))
+                            .capture_action(cx.listener(|editor, _: &AddCursorBelow, _, cx| {
+                                if editor.current().text.read(cx).is_composing() {
+                                    cx.stop_propagation();
+                                }
+                            }))
+                            .capture_action(cx.listener(|editor, _: &IndentInline, window, cx| {
+                                editor.indent_lines(LineAction::Indent, true, window, cx)
+                            }))
+                            .capture_action(cx.listener(|editor, _: &OutdentInline, window, cx| {
+                                editor.indent_lines(LineAction::Outdent, false, window, cx)
+                            }))
+                            .capture_action(cx.listener(|editor, _: &Indent, window, cx| {
+                                editor.indent_lines(LineAction::Indent, false, window, cx)
+                            }))
+                            .capture_action(cx.listener(|editor, _: &Outdent, window, cx| {
+                                editor.indent_lines(LineAction::Outdent, false, window, cx)
+                            }))
+                            .capture_action(cx.listener(Self::before_enter))
+                            .child(
+                                CodeEditor::new(&self.current().text)
+                                    .aria_label(self.ui.contents())
+                                    .w_full()
+                                    .h(relative(1.))
+                                    .appearance(false)
+                                    .bordered(false)
+                                    .readonly(format.read_only())
+                                    .font_family(self.code_font.clone())
+                                    .text_size(px(self.settings.appearance.font_size as f32)),
+                            )
+                            .when(self.settings.appearance.show_endings, |area| {
+                                area.child(self.ending_marks())
+                            }),
+                    )
+                    .when(self.appearance_open, |row| {
+                        row.child(self.appearance_panel(window, cx))
+                    }),
             )
             .child(self.status_bar(window, cx))
     }

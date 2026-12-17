@@ -2,6 +2,8 @@
 
 用 Rust 和 GPUI Kit 开发的轻量代码编辑器，优先支持 Windows。可以直接打开多份源文件，不需要创建项目。
 
+**0.7.0 增加[外观面板](doc/usage.md#外观与个性化)。** 按 `Ctrl+,` 调整主题、代码配色、字体和缩进。按住 Ctrl 在正文上滚动可以缩放，`Ctrl+0` 恢复默认字号。
+
 **0.6.2 增加[多光标与代码折叠](doc/usage.md#多光标与代码折叠)。** 用 `Ctrl+D` 逐个选中同名词，`Ctrl+Shift+L` 选中全部，`Alt+单击` 添加光标。点击行号旁的箭头可以收起代码块。
 
 **0.6.1 增加[括号与缩进辅助](doc/usage.md#括号与缩进辅助)。** 输入左括号或引号时按语法自动补齐。把光标移到括号旁，蓝色背景会标出配对的两端。可以在“编辑”菜单分别开关自动补全和缩进参考线。
@@ -10,7 +12,7 @@
 
 **支持[简体中文和英语](doc/usage.md#切换界面语言)。** 点击左上角的“简体中文”或“English”即可切换，重新启动时沿用上次选择。
 
-To switch to English, open **简体中文** next to **编辑** in the top left and select **English**.
+To switch to English, open **简体中文** next to **外观** in the top left and select **English**.
 
 **多标签编辑。** 按 `Ctrl+O` 多选文件，或把文件一起拖进窗口。用 `Ctrl+Tab` 切换，按 `Ctrl+W` 关闭。每个标签保留自己的光标、滚动位置和撤销记录。关闭有修改的标签时会先询问，写回原文件前会检查磁盘版本。
 

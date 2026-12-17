@@ -142,15 +142,26 @@ impl Editor {
         }
     }
 
-    pub(super) fn ui_language_menu(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+    pub(super) fn ui_language_menu(
+        &self,
+        compact: bool,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
         let handle = cx.weak_entity();
         let selected = self.ui;
         Button::new("ui-language")
             .ghost()
             .small()
             .compact()
-            .label(selected.name())
-            .dropdown_caret(true)
+            .label(if compact {
+                match selected {
+                    UiLanguage::Chinese => "中",
+                    UiLanguage::English => "EN",
+                }
+            } else {
+                selected.name()
+            })
+            .dropdown_caret(!compact)
             .tooltip(selected.ui_language())
             .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
                 let mut menu = menu.min_w(px(144.));

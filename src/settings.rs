@@ -16,11 +16,80 @@ pub fn write_preference(path: &Path, data: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ColorMode {
+    Light,
+    Dark,
+    #[default]
+    #[serde(other)]
+    System,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Palette {
+    Lagoon,
+    Dusk,
+    #[default]
+    #[serde(other)]
+    Classic,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Appearance {
+    pub theme: ColorMode,
+    pub palette: Palette,
+    pub font: Option<String>,
+    pub font_size: usize,
+    pub soft_wrap: bool,
+    pub show_spaces: bool,
+    pub show_endings: bool,
+    /// Zero keeps the language's indentation width.
+    pub tab_width: usize,
+}
+
+pub const DEFAULT_SIZE: usize = 16;
+pub const SIZES: std::ops::RangeInclusive<usize> = 10..=36;
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            theme: ColorMode::System,
+            palette: Palette::Classic,
+            font: None,
+            font_size: DEFAULT_SIZE,
+            soft_wrap: true,
+            show_spaces: false,
+            show_endings: false,
+            tab_width: 0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EditorSettings {
     pub auto_close: bool,
     pub indent_guides: bool,
+    #[serde(deserialize_with = "read_appearance")]
+    pub appearance: Appearance,
+}
+
+// A malformed appearance section must not discard existing editing preferences.
+fn read_appearance<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Appearance, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    let mut view: Appearance = serde_json::from_value(value).unwrap_or_default();
+    if !SIZES.contains(&view.font_size) {
+        view.font_size = DEFAULT_SIZE;
+    }
+    if !matches!(view.tab_width, 0 | 2 | 4 | 8) {
+        view.tab_width = 0;
+    }
+    Ok(view)
 }
 
 impl Default for EditorSettings {
@@ -28,6 +97,7 @@ impl Default for EditorSettings {
         Self {
             auto_close: true,
             indent_guides: true,
+            appearance: Appearance::default(),
         }
     }
 }
@@ -51,7 +121,7 @@ impl EditorSettings {
             .unwrap_or_default()
     }
 
-    pub fn persist(self) -> io::Result<()> {
+    pub fn persist(&self) -> io::Result<()> {
         if cfg!(test) {
             return Ok(());
         }
@@ -59,7 +129,7 @@ impl EditorSettings {
         self.write(&path)
     }
 
-    fn write(self, path: &Path) -> io::Result<()> {
+    fn write(&self, path: &Path) -> io::Result<()> {
         write_preference(path, &serde_json::to_vec_pretty(&self)?)
     }
 }
@@ -78,6 +148,7 @@ mod tests {
             let settings = EditorSettings {
                 auto_close,
                 indent_guides,
+                ..Default::default()
             };
             settings.write(&path).unwrap();
             assert_eq!(EditorSettings::read(&path), settings);
@@ -89,8 +160,49 @@ mod tests {
             EditorSettings::read(&path),
             EditorSettings {
                 auto_close: false,
-                indent_guides: true
+                indent_guides: true,
+                ..Default::default()
             }
         );
+    }
+
+    #[test]
+    fn appearance_preferences_restore_valid_fields_and_bound_untrusted_sizes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("editor.json");
+        let expected = serde_json::json!({
+            "theme":"dark", "palette":"lagoon", "font_size":20, "font":"Custom Mono",
+            "soft_wrap":false, "show_spaces":true, "show_endings":true, "tab_width":8,
+        });
+        let data = serde_json::json!({"auto_close":false,"appearance":expected});
+        fs::write(&path, data.to_string()).unwrap();
+        let settings = EditorSettings::read(&path);
+        settings.write(&path).unwrap();
+        let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["appearance"], expected);
+        let invalid = serde_json::json!({
+            "auto_close":false,
+            "appearance":{"theme":"future","font_size":9999,"tab_width":3}
+        });
+        fs::write(&path, invalid.to_string()).unwrap();
+        let fallback = EditorSettings::read(&path);
+        assert!(!fallback.auto_close);
+        assert_eq!(fallback.appearance.font_size, 16);
+        assert_eq!(fallback.appearance.tab_width, 0);
+        assert_eq!(fallback.appearance.theme, ColorMode::System);
+    }
+
+    #[test]
+    fn malformed_appearance_does_not_enable_disabled_editing_features() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("editor.json");
+        let data = serde_json::json!({
+            "auto_close":false,"indent_guides":false,
+            "appearance":{"font_size":-1}
+        });
+        fs::write(&path, data.to_string()).unwrap();
+        let settings = EditorSettings::read(&path);
+        assert!(!settings.auto_close && !settings.indent_guides);
+        assert_eq!(settings.appearance, Appearance::default());
     }
 }

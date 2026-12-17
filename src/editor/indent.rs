@@ -34,7 +34,7 @@ impl Editor {
         let line = rope.slice_line(rope.offset_to_point(state.cursor()).row);
         let mut indent = line.chars().take_while(|c| *c == ' ' || *c == '\t');
         let hard_tabs = indent.next() == Some('\t') && indent.all(|c| c == '\t');
-        let size = self.current().language.tab_size(hard_tabs);
+        let size = self.settings.tab_size(self.current().language, hard_tabs);
         if state.indent_tab_size().hard_tabs != size.hard_tabs {
             self.current()
                 .text

@@ -3,6 +3,7 @@ use super::*;
 use gpui_kit::{AnyWindowHandle, App, Focusable, TestAppContext, base::Root, test::TestWindowExt};
 use std::fs;
 
+mod appearance;
 mod buttons;
 mod close;
 mod external;

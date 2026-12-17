@@ -32,7 +32,11 @@ impl Editor {
             tab.document.format.read_only() || state.is_composing() || state.selections().len() > 1;
         let no_comment = disabled || tab.language.line_comment().is_none();
         let ui = self.ui;
-        let settings = self.settings;
+        let EditorSettings {
+            auto_close,
+            indent_guides,
+            ..
+        } = self.settings;
         let composing = state.is_composing();
         let no_folds = !tab.language.is_code() || composing || state.fold_candidates().is_empty();
         let cannot_fold = no_folds || state.selections().len() > 1;
@@ -92,14 +96,10 @@ impl Editor {
                             )
                     })
                     .separator()
-                    .menu_with_check(
-                        ui.auto_close(),
-                        settings.auto_close,
-                        Box::new(ToggleAutoClose),
-                    )
+                    .menu_with_check(ui.auto_close(), auto_close, Box::new(ToggleAutoClose))
                     .menu_with_check(
                         ui.indent_guides(),
-                        settings.indent_guides,
+                        indent_guides,
                         Box::new(ToggleIndentGuides),
                     )
             })
@@ -121,7 +121,12 @@ impl Editor {
         {
             return;
         }
-        let Some(edit) = action.plan(state.text(), state.selected_range(), tab.language) else {
+        let Some(edit) = action.plan(
+            state.text(),
+            state.selected_range(),
+            tab.language,
+            state.indent_tab_size().tab_size,
+        ) else {
             return;
         };
         let reversed = state.is_selection_reversed();
@@ -162,7 +167,13 @@ impl Editor {
 }
 
 impl LineAction {
-    fn plan(self, text: &Rope, selection: Range<usize>, language: Language) -> Option<LineEdit> {
+    fn plan(
+        self,
+        text: &Rope,
+        selection: Range<usize>,
+        language: Language,
+        width: usize,
+    ) -> Option<LineEdit> {
         let first = text.offset_to_point(selection.start).row;
         // The end of a nonempty selection is exclusive, even at column zero.
         let last_byte = selection.end.saturating_sub(1).max(selection.start);
@@ -221,7 +232,7 @@ impl LineAction {
                 }
             }
             Self::Comment | Self::Indent | Self::Outdent => {
-                self.prefix_edit(start..end, &block.to_string(), selection, language)?
+                self.prefix_edit(start..end, &block.to_string(), selection, language, width)?
             }
         })
     }
@@ -232,6 +243,7 @@ impl LineAction {
         block: &str,
         selection: Range<usize>,
         language: Language,
+        width: usize,
     ) -> Option<LineEdit> {
         let lines = || block.split('\n');
         let indent_len = |line: &str| line.len() - line.trim_start_matches([' ', '\t']).len();
@@ -243,7 +255,6 @@ impl LineAction {
             && lines()
                 .map(|line| &line[indent_len(line)..])
                 .all(|body| body.is_empty() || body.starts_with(marker));
-        let width = language.tab_size(false).tab_size;
         let hard_tabs = lines()
             .find(|s| s.starts_with([' ', '\t']))
             .is_some_and(|s| s.starts_with('\t'));
