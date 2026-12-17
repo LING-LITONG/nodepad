@@ -82,6 +82,14 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 
 偏好保存在 `dirs::data_local_dir()` 下的 `Nodepad/locale`。只在切换时写入语言代码，通过同目录临时文件替换，独立于最近记录。用 `cargo test --locked i18n` 检查偏好读写，用 `cargo test --locked editor` 检查切换、撤销和英文保存冲突。测试不会改写用户的真实设置。
 
+## 窗口测试
+
+[窗口用例](../tests/ui/mod.rs)从 `src/editor.rs` 的 `#[cfg(test)]` 入口加载，可以读取当前标签和选区。新增用例在 `tests/ui/` 下按功能分组，在 `mod.rs` 注册模块即可。基础单元测试保留在对应的源码模块。
+
+- `cargo test --locked editor::tests::` 运行所有窗口测试。按功能筛选时可以追加模块名，如 `cargo test --locked editor::tests::tabs::`。
+- `cargo test --locked -- --list` 核对发现的测试。窗口用例在二进制目标内部编译，不能用 `--test ui` 单独选择。
+- 测试窗口模拟鼠标和键盘，文件使用临时目录。系统文件框、输入法候选框、字体和图标的实际绘制仍需在桌面核对。
+
 ## 代码编辑测试
 
 - `cargo test --locked editor::tests::pairs` 验证光标、单次撤销、空对退格、换行、粘贴、模拟组字、只读、菜单、跨标签设置和匹配范围。实测时打开带中文的嵌套 C++ 文件，核对高亮和缩进线，再关闭补全，重启后确认输入左括号只添加一个字符。
@@ -127,4 +135,4 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 - `src/editor/indent.rs` 处理回车。JSON 单光标换行按字节扫描光标前的文本，不复制整份文件。双引号字符串中的括号与转义引号不参与层级计算。耗时随光标前的文本量增长，超大 JSON 尚未专项优化。
 - `src/editor/navigation.rs` 管理标题栏界面语言菜单、底栏语法菜单和行号跳转。
 - `src/language.rs` 定义后缀、语法标识和缩进宽度。XML、INI、PowerShell 使用各自语法包的高亮查询，其余使用 GPUI Kit 的配置。
-- `src/editor/tests.rs` 在 GPUI 测试窗口中验证输入和快捷键。模拟输入无法验证系统输入法的候选框位置。
+- [窗口测试入口](../tests/ui/mod.rs)管理测试模块和公用的 `Harness`。模拟输入无法验证系统输入法的候选框位置。

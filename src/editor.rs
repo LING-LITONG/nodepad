@@ -490,4 +490,5 @@ impl Render for Editor {
 }
 
 #[cfg(test)]
+#[path = "../tests/ui/mod.rs"]
 mod tests;

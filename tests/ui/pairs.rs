@@ -1,10 +1,6 @@
 use super::*;
 
 impl Harness {
-    fn type_text(&self, cx: &mut TestAppContext, value: &str) {
-        self.update(cx, |window, cx| window.input(value, cx));
-    }
-
     fn syntax(&self, cx: &mut TestAppContext, file: &str) {
         self.update(cx, |window, cx| {
             self.editor.update(cx, |editor, cx| {
