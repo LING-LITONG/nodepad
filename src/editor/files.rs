@@ -159,7 +159,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         self.dragging = None;
-        if !matches!(self.activity, Activity::Idle) {
+        if !matches!(self.activity, Activity::Idle) || window.has_active_dialog(cx) {
             return;
         }
         self.open_files(paths.paths().to_vec(), window, cx);
@@ -211,6 +211,12 @@ impl Editor {
                         readonly,
                     )
                     .menu_with_icon(ui.close_tab(), IconName::X, Box::new(CloseTab))
+                    .separator()
+                    .menu_with_icon(
+                        ui.settings_menu(),
+                        IconName::Settings,
+                        Box::new(OpenSettings),
+                    )
                     .separator()
                     .label(ui.recent());
                 if paths.is_empty() {

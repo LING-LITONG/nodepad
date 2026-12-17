@@ -1,4 +1,4 @@
-//! In-document navigation and language controls. All UI positions are one-based.
+//! In-document navigation and syntax controls. All UI positions are one-based.
 use super::*;
 use gpui_kit::{
     Anchor,
@@ -118,67 +118,6 @@ impl Editor {
                     .tooltip(format!("{}  Esc", self.ui.cancel()))
                     .on_click(cx.listener(|editor, _, window, cx| editor.cancel_jump(window, cx))),
             )
-    }
-
-    pub(super) fn set_ui_language(
-        &mut self,
-        ui: UiLanguage,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !matches!(self.activity, Activity::Idle) {
-            return;
-        }
-        self.focus_text(window, cx);
-        if ui == self.ui {
-            return;
-        }
-        self.ui = ui;
-        gpui_kit::component::set_locale(ui.code());
-        self.refresh(window, cx);
-        window.refresh();
-        if let Err(error) = ui.persist() {
-            self.show_error(ui.preference_failed(), &error.to_string(), window, cx);
-        }
-    }
-
-    pub(super) fn ui_language_menu(
-        &self,
-        compact: bool,
-        cx: &Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let handle = cx.weak_entity();
-        let selected = self.ui;
-        Button::new("ui-language")
-            .ghost()
-            .small()
-            .compact()
-            .label(if compact {
-                match selected {
-                    UiLanguage::Chinese => "中",
-                    UiLanguage::English => "EN",
-                }
-            } else {
-                selected.name()
-            })
-            .dropdown_caret(!compact)
-            .tooltip(selected.ui_language())
-            .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
-                let mut menu = menu.min_w(px(144.));
-                for ui in UiLanguage::ALL {
-                    let handle = handle.clone();
-                    menu = menu.item(
-                        PopupMenuItem::new(ui.name())
-                            .checked(selected == ui)
-                            .on_click(move |_, window, cx| {
-                                let _ = handle.update(cx, |editor, cx| {
-                                    editor.set_ui_language(ui, window, cx);
-                                });
-                            }),
-                    );
-                }
-                menu
-            })
     }
 
     fn language_menu(&self, cx: &Context<Self>) -> impl IntoElement + use<> {

@@ -10,7 +10,7 @@ use gpui_kit::{
     assets::IconName,
     base::input::{AddCursorAbove, AddCursorBelow},
     component::{
-        ActiveTheme, Icon, Sizable, TitleBar,
+        ActiveTheme, Icon, Sizable, TitleBar, WindowExt,
         button::{Button, ButtonVariants},
         input::{
             Editor as CodeEditor, EditorState, Enter, Indent, IndentInline, InputEditsEvent,
@@ -33,6 +33,7 @@ mod indent;
 mod lines;
 mod multi;
 mod navigation;
+mod preferences;
 mod save;
 mod tabs;
 
@@ -49,6 +50,7 @@ gpui_kit::actions!(
         GoToLine,
         NewFile,
         OpenFile,
+        OpenSettings,
         NextTab,
         PreviousTab,
         CloseTab,
@@ -380,7 +382,9 @@ impl Editor {
             let _ = alert.await;
             let _ = this.update_in(cx, |editor, window, cx| {
                 editor.activity = Activity::Idle;
-                editor.focus_text(window, cx);
+                if !window.has_active_dialog(cx) {
+                    editor.focus_text(window, cx);
+                }
                 cx.notify();
             });
         })
@@ -447,6 +451,7 @@ impl Render for Editor {
             .on_action(
                 cx.listener(|editor, _: &OpenFile, window, cx| editor.choose_file(window, cx)),
             )
+            .on_action(cx.listener(Self::open_settings))
             .on_action(cx.listener(|editor, _: &GoToLine, window, cx| editor.open_jump(window, cx)))
             .on_action(cx.listener(|editor, _: &Save, window, cx| {
                 editor.save(SaveMode::Current, window, cx)
@@ -482,9 +487,6 @@ impl Render for Editor {
                             .child(self.edit_menu(cx))
                             // Keep Windows caption dragging from swallowing the button release.
                             .child(div().occlude().child(self.appearance_button(cx)))
-                            .child(
-                                self.ui_language_menu(window.viewport_size().width < px(470.), cx),
-                            )
                             .when(window.viewport_size().width >= px(470.), |row| {
                                 row.child(
                                     div().w(px(1.)).h(px(15.)).bg(theme.border).flex_shrink_0(),

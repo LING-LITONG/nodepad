@@ -114,13 +114,13 @@ fn narrow_panel_keeps_title_controls_and_close_accessible_in_both_languages(
 ) {
     let h = Harness::new(cx, source("test.py", "pass"));
     for locale in ["English", "简体中文"] {
-        h.menu(cx, "ui-language", locale);
+        h.change_language(cx, locale);
         cx.simulate_window_resize(h.window, gpui_kit::size(px(360.), px(220.)));
         cx.run_until_parked();
         h.click(cx, "appearance");
         h.update(cx, |window, cx| {
             window.render_frame(cx);
-            let last = window.find("ui-language").bounds();
+            let last = window.find("appearance").bounds();
             let controls = window.find("window-controls").bounds();
             assert!(
                 last.right() <= controls.left(),

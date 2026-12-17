@@ -29,6 +29,9 @@ macro_rules! messages {
 messages! {
     code: "zh-CN", "en";
     name: "简体中文", "English";
+    settings_menu: "设置…", "Settings…";
+    settings: "设置", "Settings";
+    code_editing: "代码编辑", "Code Editing";
     ui_language: "界面语言", "Display Language";
     preference_failed: "未能保存界面语言，本次有效。", "Language setting not saved";
     window_failed: "无法打开 Nodepad 窗口。", "Could not open the Nodepad window.";

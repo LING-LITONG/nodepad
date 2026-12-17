@@ -41,15 +41,15 @@ fn switching_tabs_dismisses_jump_and_keeps_each_caret(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn language_menu_keeps_selection_and_history_in_both_directions(cx: &mut TestAppContext) {
+fn language_settings_keep_selection_and_history_in_both_directions(cx: &mut TestAppContext) {
     let h = Harness::new(cx, Document::default());
     h.type_text(cx, "甲乙");
     h.press(cx, "shift-left");
-    h.menu(cx, "ui-language", "English");
+    h.change_language(cx, "English");
     assert_eq!(h.title(cx), "Untitled *");
     h.type_text(cx, "丙");
     assert_eq!(h.value(cx), "甲丙");
-    h.menu(cx, "ui-language", "简体中文");
+    h.change_language(cx, "简体中文");
     assert_eq!(h.title(cx), "未命名 *");
     h.press(cx, "ctrl-z");
     assert_eq!(h.value(cx), "甲乙");

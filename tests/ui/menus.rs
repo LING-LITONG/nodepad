@@ -116,7 +116,7 @@ fn english_save_as_menu_switches_destination_then_save_updates_copy(cx: &mut Tes
     let copy = dir.path().join("copy.txt");
     fs::write(&file, "one").unwrap();
     let h = Harness::new(cx, crate::document::load(&file).unwrap());
-    h.menu(cx, "ui-language", "English");
+    h.change_language(cx, "English");
     h.press(cx, "x");
     h.menu(cx, "file-menu", "Save As…");
     cx.simulate_new_path_selection(|_| Some(copy.clone()));

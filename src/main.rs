@@ -20,7 +20,18 @@ use std::path::{Path, PathBuf};
 
 icon_assets!(
     EditorIcons,
-    [FileCode, FilePlus, FolderOpen, Save, SavePen, Lock, X, Plus]
+    [
+        FileCode,
+        FilePlus,
+        FolderOpen,
+        Save,
+        SavePen,
+        Lock,
+        X,
+        Plus,
+        Braces,
+        ListIndentIncrease
+    ]
 );
 
 struct AppAssets;
@@ -194,6 +205,10 @@ fn window_icons_are_available_offline() {
         SavePen,
         Lock,
         X,
+        Settings,
+        Braces,
+        ListIndentIncrease,
+        Close,
         Check,
         ChevronDown,
     ] {
