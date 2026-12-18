@@ -156,6 +156,23 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 - Linux 打开对话框、首次保存和另存为需要桌面文件选择服务。此次在 Ubuntu 24.04 上用会话 D-Bus、`xdg-desktop-portal` 和 `xdg-desktop-portal-gtk` 验证。X11 使用 Xvfb 和 Openbox，Wayland 使用无头 Sway 并禁用 Xwayland。检查时用临时目录保存，分别比对原件和副本的字节。具体覆盖范围见[工作日志](WORK_LOG.md#2026-12-16--020-linux-原生版验证)。
 - 本地按版本放到 `releases/<版本号>/`，保存独立的 `nodepad.exe`、Windows 试用 ZIP、Linux 试用 tar.gz 和 Git 源码归档。项目的 `.gitignore` 已排除 `/target/` 和 `/releases/`，克隆后按同一目录组织试用包即可。打包时核对版本号与 `Cargo.toml` 一致，并对比解压后程序与构建产物。
 
+### 生成试用包
+
+从 0.7.1 开始，在 Linux x86_64 上用 Python 3.11 或更高版本的标准库[打包](../scripts/package.py)。先按[交叉构建步骤](#交叉构建与试用包验证)准备好工具链与着色器，确保两次构建与打包使用同一 `CARGO_TARGET_DIR`。以下命令在项目根目录执行。
+
+```sh
+cargo build --release --locked
+cargo build --release --locked --target x86_64-pc-windows-msvc
+python3 -B -m unittest -v scripts.test_package
+python3 -B scripts/package.py
+```
+
+脚本从 Cargo.toml 读取版本，检查 ELF、PE 文件标记和帮助菜单中的版本字符串。输出到 `releases/<版本号>/`，已有目录会被拒绝。版本检查不能区分同版本的不同提交，打包前需从待交付提交重新构建。按上文独立检查 PE 架构、导入表和着色器。
+
+两端均包含[使用说明模板](../scripts/使用说明.txt)生成的说明和七份示例。打包后核对 [main.cpp](examples/main.cpp)、[对齐样本](examples/alignment.txt)、[字体配置](examples/nodepad-font.txt)和[中文路径样本](examples/周五%20待办.txt)为 UTF-8 BOM 和 CRLF。[hello.py](examples/hello.py)、[settings.json](examples/settings.json) 与 [Lilac.json](examples/Lilac.json) 使用无 BOM 的 UTF-8 和 LF。解压后比对程序字节与执行权限，再按[集中验收清单](plans/2026-12-18-试用包与集中验收.md)验证。
+
+源码包单独从已提交的 Git 版本生成。例如 0.7.1 使用 `git archive --format=zip --prefix=nodepad/ -o releases/0.7.1/Nodepad-0.7.1-source.zip HEAD`。核对 ZIP 注释里的提交号、文件清单和内容，排除本地规则、协作记录、构建缓存及试用包。
+
 ## 代码入口
 
 - `src/main.rs` 读取启动参数、创建窗口并跟随系统外观。Windows 窗口创建返回错误时，通过 `MessageBoxW` 显示错误链。

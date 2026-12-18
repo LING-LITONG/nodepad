@@ -1,0 +1,55 @@
+import tarfile
+import tempfile
+import tomllib
+import unittest
+import zipfile
+from pathlib import Path
+
+from scripts.package import ROOT, package
+
+
+class PackageTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.target = Path(tmp.name)
+        self.output = self.target / "releases"
+        self.version = tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"]
+        self.windows = self.target / "x86_64-pc-windows-msvc/release/nodepad.exe"
+        self.linux = self.target / "release/nodepad"
+        for path, magic in ((self.windows, b"MZ"), (self.linux, b"\x7fELF")):
+            path.parent.mkdir(parents=True)
+            path.write_bytes(magic + f"Nodepad  {self.version}".encode())
+        self.linux.chmod(0o755)
+
+    def test_packages_preserve_samples_and_exclude_unrelated_files(self):
+        (self.linux.parent / "private.txt").write_text("not a sample")
+        out = package(self.target, self.output)
+        self.assertEqual(out.name, self.version)
+        examples = {
+            "main.cpp", "hello.py", "settings.json", "alignment.txt", "nodepad-font.txt",
+            "周五 待办.txt", "Lilac.json", "使用说明.txt",
+        }
+        prefix = f"nodepad-{self.version}/"
+        with (
+            zipfile.ZipFile(out / "Nodepad-Windows-x64.zip") as win,
+            tarfile.open(out / "Nodepad-Linux-x86_64.tar.gz") as linux,
+        ):
+            self.assertCountEqual(win.namelist(), examples | {"nodepad.exe"})
+            self.assertCountEqual(linux.getnames(), [prefix + f for f in examples | {"nodepad"}])
+            self.assertTrue(linux.getmember(prefix + "nodepad").mode & 0o111)
+            self.assertEqual(win.read("nodepad.exe"), (out / "nodepad.exe").read_bytes())
+            for name in examples - {"使用说明.txt"}:
+                self.assertEqual(win.read(name), linux.extractfile(prefix + name).read())
+            self.assertTrue(win.read("main.cpp").startswith(b"\xef\xbb\xbf#include <iostream>\r\n"))
+            self.assertNotIn(b"\r", win.read("hello.py"))
+            self.assertEqual(win.read("Lilac.json").decode(), (ROOT / "doc/examples/Lilac.json").read_text())
+            self.assertIn(self.version, win.read("使用说明.txt").decode("utf-8-sig"))
+        with self.assertRaises(FileExistsError):
+            package(self.target, self.output)
+
+    def test_mismatched_builds_leave_no_partial_release(self):
+        self.linux.write_bytes(self.linux.read_bytes() + b"0")
+        with self.assertRaises(ValueError):
+            package(self.target, self.output)
+        self.assertFalse((self.output / self.version).exists())

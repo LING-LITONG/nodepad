@@ -1,0 +1,7 @@
+{
+  "name": "Nodepad",
+  "active": true,
+  "version": 3,
+  "value": null,
+  "languages": ["C", "C++", "Python"]
+}

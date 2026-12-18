@@ -1,8 +1,8 @@
-# Nodepad 使用说明（基于 0.7.0 的界面预览）
+# Nodepad 使用说明（0.7.1 试用版）
 
 ## 编辑器布局
 
-本次界面预览已合入主线，本地试用程序位于主工作树的 `releases/ui/`。Windows x64 运行 `nodepad.exe`，Linux x86_64 运行 `nodepad`。原 0.7.0 试用包仍使用发布时的界面。
+在[“帮助”菜单](images/2026-12-18-windows-0.7.1-help.png)查看版本，窄窗口可从 **… → 帮助** 进入。0.7.1 试用包包含新版工具栏、悬浮查找和主题导入。原 0.7.0 试用包仍使用旧界面。
 
 默认采用**紧凑**布局。工具栏和菜单共用一行，依次提供打开、保存、撤销、重做和查找。窗口宽度不足时，部分菜单收进 **…**，常用按钮精简为保存。顶栏的 **语言** 控制代码语法。切换简体中文和英文请进入[设置](#切换界面语言)。
 
@@ -19,9 +19,9 @@
 
 ## 试用 Windows x64 版
 
-以下文件示例可在 0.7.0 试用包中找到，也可以用新版程序打开。
+Windows 和 Linux 试用包均包含以下示例及可导入的 `Lilac.json`。建议在解压目录的副本中试用。
 
-1. 解压 `releases/0.7.0/Nodepad-Windows-x64.zip`。双击 `nodepad.exe`，按 `Ctrl+O` 选择同目录的 `main.cpp`。也可以把文件拖到窗口或程序图标上。
+1. 解压 `releases/0.7.1/Nodepad-Windows-x64.zip`。双击 `nodepad.exe`，按 `Ctrl+O` 选择同目录的 `main.cpp`。也可以把文件拖到窗口或程序图标上。
 2. 按 `Ctrl+G`，输入 `12` 后回车。光标跳到第 12 行开头，可以直接编辑。试试把 `return 0;` 改成 `return 1;`。
 3. 标签出现未保存圆点后，打开同目录的 `hello.py`。按 `Ctrl+Shift+Tab` 回到 `main.cpp`，按 `Ctrl+S` 保存。确认圆点消失。想保留原件可直接按 `Ctrl+Shift+S` 另存，成功后会继续编辑副本。
 
@@ -213,7 +213,7 @@ To switch to English, choose **文件 → 设置… → English**. To switch bac
 
 ## Linux 试用注意事项
 
-- 解压 `releases/0.7.0/Nodepad-Linux-x86_64.tar.gz`，进入 `nodepad-0.7.0`，在图形桌面的终端运行 `./nodepad main.cpp`。该包在 Ubuntu 24.04 x86_64 构建，依赖系统图形库、字体和桌面服务。
+- 解压 `releases/0.7.1/Nodepad-Linux-x86_64.tar.gz`，进入 `nodepad-0.7.1`，在图形桌面的终端运行 `./nodepad main.cpp`。该包在 Ubuntu 24.04 x86_64 构建，依赖系统图形库、字体和桌面服务。
 - `Ctrl+O`、首次保存和另存为需要桌面文件选择服务。在 Ubuntu 24.04 上用 GTK 文件选择器验证过。
 - X11 下使用 Fcitx5 拼音时，刚启动的窗口偶尔无法切换到中文。输入前请确认候选词出现，遇到问题可先粘贴中文。
 - X11 下关闭提示中的 `Esc` 无法取消关闭，请用鼠标点击“取消”。保存失败提示可能只显示路径的前半部分。详见[问题清单](issues.md)。

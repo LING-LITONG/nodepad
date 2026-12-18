@@ -1,0 +1,66 @@
+"""Package the Linux and Windows release builds from a Linux checkout."""
+
+import io
+import os
+import re
+from pathlib import Path
+import shutil
+import tarfile
+import tempfile
+import tomllib
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLES = ROOT / "doc" / "examples"
+
+
+def samples():
+    # Exercise both document formats on both platforms, independent of Git EOL settings.
+    files = {}
+    for name in ("main.cpp", "alignment.txt", "nodepad-font.txt", "周五 待办.txt"):
+        text = (EXAMPLES / name).read_text(encoding="utf-8-sig")
+        files[name] = text.replace("\n", "\r\n").encode("utf-8-sig")
+    for name in ("hello.py", "settings.json", "Lilac.json"):
+        files[name] = (EXAMPLES / name).read_text(encoding="utf-8-sig").encode()
+    return files
+
+
+def package(target, releases):
+    version = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+    output = releases / version
+    if output.exists():
+        raise FileExistsError(f"Refusing to replace {output}")
+    windows = target / "x86_64-pc-windows-msvc/release/nodepad.exe"
+    linux = target / "release/nodepad"
+    # The Help menu embeds the Cargo version. Catch stale builds before labeling them.
+    marker = re.compile(re.escape(f"Nodepad  {version}".encode()) + rb"(?![0-9.+-])")
+    for binary, magic in ((windows, b"MZ"), (linux, b"\x7fELF")):
+        data = binary.read_bytes()
+        if not data.startswith(magic) or not marker.search(data):
+            raise ValueError(f"Expected Nodepad {version} in {binary}")
+    files = samples()
+    notes = (ROOT / "scripts/使用说明.txt").read_text(encoding="utf-8").format(version=version)
+
+    releases.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=releases) as tmp:
+        stage = Path(tmp) / version
+        stage.mkdir()
+        shutil.copy2(windows, stage / "nodepad.exe")
+        with zipfile.ZipFile(stage / "Nodepad-Windows-x64.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.write(stage / "nodepad.exe", "nodepad.exe")
+            archive.writestr("使用说明.txt", notes.replace("\n", "\r\n").encode("utf-8-sig"))
+            for name, data in files.items():
+                archive.writestr(name, data)
+        prefix = f"nodepad-{version}/"
+        with tarfile.open(stage / "Nodepad-Linux-x86_64.tar.gz", "w:gz", compresslevel=6) as archive:
+            archive.add(linux, arcname=prefix + "nodepad")
+            for name, data in {**files, "使用说明.txt": notes.encode()}.items():
+                entry = tarfile.TarInfo(prefix + name)
+                entry.size = len(data)
+                archive.addfile(entry, io.BytesIO(data))
+        stage.rename(output)
+    return output
+
+
+if __name__ == "__main__":
+    print(package(Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")), ROOT / "releases"))

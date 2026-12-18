@@ -1,0 +1,29 @@
+Nodepad {version}  ·  新版界面与主题
+
+Windows x64  解压后双击 nodepad.exe，或将 main.cpp 拖到程序图标上。此试用版未经签名，Windows 原生验收待完成。
+Linux x86_64  在解压目录执行 ./nodepad main.cpp。需要图形桌面和文件选择服务。X11 下拼音切换偶尔失败。
+在“帮助”菜单核对版本号。界面语言在“文件 → 设置…”中切换，按 Esc 返回正文。
+To switch to English, choose 文件 → 设置… → English. Switch back via File → Settings… → 简体中文.
+
+界面与主题
+在“视图 → 工具栏”选择紧凑、完整或隐藏。按 F11 切换专注模式。文件树按目录列出已打开的标签。
+按 Ctrl+, 打开外观面板，可选跟随系统、浅色或深色，并选择纸张、经典、石墨或海湾。
+点击“导入…”选择随包的 Lilac.json 试用淡紫色。导入会建立本地副本，原文件保持不变。
+点击“导出…”另存主题到新文件。在界面主题列表可重新加载本地副本，或切回纸张。
+可调整字体、字号、代码配色、制表宽度、自动换行和空白标记。Ctrl+滚轮缩放正文，Ctrl+0 恢复默认字号。
+打开 alignment.txt 检查各行竖线。可在 nodepad-font.txt 指定本机已安装的字体，重启后生效。
+Choose a layout under View → Toolbar. Press Ctrl+, to open Appearance and import Lilac.json.
+Use Ctrl+wheel to zoom, Ctrl+0 to reset the font size and F11 to toggle Focus Mode.
+
+编辑与保存
+先复制一份示例再试。Ctrl+O 打开多个文件，Ctrl+Tab 切换标签，Ctrl+W 关闭当前标签。
+按 Ctrl+G 输入 12 并回车，在 main.cpp 修改 return 0。按 Ctrl+S 保存，检查标签上的未保存标记消失。
+Ctrl+Z 撤销，Ctrl+Shift+S 另存为副本。未保存时关闭可选择保存、放弃或取消。
+Ctrl+F 查找，Ctrl+H 替换，可选区分大小写或全词。按 Enter / Shift+Enter 切换结果，Esc 返回正文。
+在 main.cpp 第 10 行点击 message，按 Ctrl+D 逐个选词，Ctrl+Shift+L 全选同词，Esc 恢复单光标。
+Alt+单击添加光标。点击第 9 行行号旁的箭头折叠函数。Ctrl+/ 切换行注释，Alt+↑ 或 Alt+↓ 移动代码行。
+试试 hello.py 的自动缩进、settings.json 的高亮和中文路径示例。点击底栏语言名称可临时切换语法。
+仅支持 UTF-8 和 UTF-8 BOM，保留 LF 或 CRLF。混合换行文件只读。更改编码选项后需保存才会写入。
+Open main.cpp, press Ctrl+G and enter 12. Edit the return value, save with Ctrl+S and reopen to check.
+Ctrl+F finds text. Ctrl+H replaces it. Ctrl+D selects the next word and Alt+click adds a cursor.
+Only UTF-8 with or without BOM is supported. Files with mixed line endings open read-only.

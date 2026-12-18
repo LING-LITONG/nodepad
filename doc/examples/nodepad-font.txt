@@ -1,0 +1,9 @@
+# 可选的正文字体。每行写一个本机已安装的字体名，排在前面的优先。
+# 删除行首的井号和空格可启用该行。全部注释时自动选取。
+# 不满足一个汉字等于两个英文字符的字体会被跳过。
+# 保存为 UTF-8 后重新启动 Nodepad。
+# Sarasa Mono SC
+# Maple Mono CN
+# Noto Sans Mono CJK SC
+# WenQuanYi Zen Hei Mono
+# NSimSun

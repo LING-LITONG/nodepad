@@ -186,3 +186,44 @@ fn refreshing_a_file_keeps_the_syntax_override_and_export_stays_importable(
     assert!(cx.pending_prompt().unwrap().1.contains("JSON"));
     answer(cx, "确定");
 }
+
+#[gpui_kit::test]
+fn bundled_theme_and_toolbar_changes_preserve_edits_and_saved_bytes(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("main.cpp");
+    let sample = include_str!("../../doc/examples/main.cpp").replace("\r\n", "\n");
+    let original = format!("\u{feff}{}", sample.replace('\n', "\r\n"));
+    fs::write(&path, &original).unwrap();
+    let theme = dir.path().join("Lilac.json");
+    fs::write(&theme, include_bytes!("../../doc/examples/Lilac.json")).unwrap();
+
+    let h = Harness::new(cx, crate::document::load(&path).unwrap());
+    h.resize(cx, 1024., 640.);
+    h.update(cx, |_, cx| {
+        h.editor.update(cx, |e, _| {
+            e.themes.folder = Some(dir.path().join("themes"));
+        });
+    });
+    h.type_text(cx, "// 示例");
+    h.toolbar_mode(cx, 0);
+    h.press(cx, "ctrl-,");
+    h.click(cx, "theme-light");
+    import(&h, cx, Some(&theme));
+    h.editor.read_with(cx, |e, cx| {
+        assert_eq!(e.settings.appearance.scheme.as_deref(), Some("Lilac.json"));
+        assert_eq!(cx.theme().background, gpui_kit::rgb(0xf7f6ff).into());
+    });
+    h.press(cx, "ctrl-,");
+    assert_eq!(h.title(cx), "main.cpp *");
+    assert_eq!(fs::read(&path).unwrap(), original.as_bytes());
+    h.click(cx, "save");
+    assert_eq!(h.title(cx), "main.cpp");
+    let edited = original.replacen('#', "// 示例#", 1);
+    assert_eq!(fs::read(&path).unwrap(), edited.as_bytes());
+    h.toolbar_mode(cx, 1);
+    h.click(cx, "tool-undo");
+    assert_eq!(h.title(cx), "main.cpp *");
+    h.click(cx, "save");
+    assert_eq!(h.title(cx), "main.cpp");
+    assert_eq!(fs::read(&path).unwrap(), original.as_bytes());
+}
