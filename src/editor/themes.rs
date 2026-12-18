@@ -175,6 +175,9 @@ impl Editor {
         for tab in &self.tabs {
             recolor(&tab.brackets.ranges, colors.bracket_match, cx);
             recolor(&tab.words.ranges, colors.word_match, cx);
+            if let Some(bar) = &tab.find {
+                bar.repaint(cx);
+            }
         }
     }
 

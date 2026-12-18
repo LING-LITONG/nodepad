@@ -87,7 +87,7 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 ## 编辑器界面
 
 - `src/editor/chrome.rs` 和 `src/editor/chrome/` 负责标题栏、视图菜单、工具栏和已打开文件树。快捷按钮与菜单将操作发送到当前文档的焦点句柄。布局保存在 `editor.json` 的 `layout` 字段。专注模式仅在内存中生效。
-- `src/editor/find.rs` 管理每个标签的查找和替换输入框。通过 `set_search_query` 驱动 GPUI 的匹配、折叠展开与替换，使用 `search_session().is_active()` 判断查找状态。仅内置面板使用 `open` 标志。
+- `src/editor/find.rs` 管理每个标签的查找和替换输入框。字面模式通过 `set_search_query` 驱动 GPUI 的匹配、折叠展开与替换，使用 `search_session().is_active()` 判断查找状态。仅内置面板使用 `open` 标志。
 - `Buffer::save_format` 表示待保存的编码、BOM 和换行，`Document::format` 记录上次读取或保存的格式。计算未保存状态和跳过重复保存时都比较两者。
 - 用 `cargo test --locked editor::tests::chrome` 检查[工具栏、文件树、编码、查找与窗口边界](../tests/ui/chrome.rs)，用 `cargo test --locked toolbar_and_layout` 检查视图偏好写回和缺省值。完整模式提供另存为图标，按钮测试先通过视图菜单进入完整模式。
 
@@ -145,6 +145,13 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 
 [Notepad++ 的默认样式](https://github.com/notepad-plus-plus/npp-usermanual/blob/master/content/docs/preferences.md#style-configurator)为不同语言提供基础字体，[Sublime Text 的字体设置](https://www.sublimetext.com/docs/font.html)允许指定编辑字体。[VS Code 的字体测量实现](https://github.com/microsoft/vscode/blob/main/src/vs/editor/browser/config/fontMeasurements.ts)分别测量半角、全角、空格和数字。Nodepad 在创建编辑区时用 GPUI 的 `layout_width` 检查常用中英文字符。所有语言共用选中的正文字体，主题和菜单字体独立。使用字体本身的排版结果，保留编辑组件的光标定位和选区逻辑。
 
+## 正则查找与替换
+
+- [查找栏](../src/editor/find.rs)分别维护每个标签的查询、替换和模式。正则查找时保留 GPUI 查找会话的大小写、全词状态，将字面查询置空，避免两套匹配同时绘制。关闭时释放高亮集合。
+- [匹配与替换](../src/editor/find/pattern.rs)使用 `regex` 的 Unicode、多行模式。匹配结果保存 UTF-8 字节区间，按前后字符过滤全词。编辑后重算，切换主题只重绘。超过 10,000 处匹配时清空结果并提示，避免部分替换。
+- 替换前检查引用，在原文上下文取出捕获组。选填组未命中时展开为空，未知组名或编号禁止替换。展开内容总量限制为替换区间字节数加 16 MiB。将首尾匹配间的内容合成一次编辑，到 GPUI 输入边界再换成 UTF-16 偏移。单次零宽替换跳过新插入的位置。
+- 正则匹配和替换在当前线程执行，复杂表达式和长文档可能有延迟。用 `cargo test --locked editor::tests::search` 检查[当前文件查找操作](../tests/ui/search.rs)，用 `cargo test --locked window_icons_are_available_offline` 核对离线图标。发布后按[示例](usage.md#正则查找与替换)试用。
+
 ## 文件编码与换行
 
 - [文件编解码](../src/document/encoding.rs)先匹配 BOM。无 BOM 且长度为偶数时，检查前 4096 字节中成对字节的单侧零值，至少两对且占三分之一时推断 UTF-16 字节序。其余按严格 UTF-8、GBK、GB18030 的顺序处理。固定读取编码时保留同编码 BOM，拒绝冲突。
@@ -178,7 +185,7 @@ python3 -B scripts/package.py
 
 两端均包含[使用说明模板](../scripts/使用说明.txt)生成的说明和十一份示例。0.8.0 增加四份编码样本，由 Python 编码器生成，打包单测对照固定字节。打包后核对 [main.cpp](examples/main.cpp)、[对齐样本](examples/alignment.txt)、[字体配置](examples/nodepad-font.txt)和[中文路径样本](examples/周五%20待办.txt)为 UTF-8 BOM 和 CRLF。[hello.py](examples/hello.py)、[settings.json](examples/settings.json) 与 [Lilac.json](examples/Lilac.json) 使用无 BOM 的 UTF-8 和 LF。解压后比对程序字节与执行权限，再按[集中验收清单](plans/2026-12-18-试用包与集中验收.md)验证。
 
-源码包单独从已提交的 Git 版本生成。例如 0.8.0 使用 `git archive --format=zip --prefix=nodepad/ -o releases/0.8.0/Nodepad-0.8.0-source.zip HEAD`。核对 ZIP 注释里的提交号、文件清单和内容，排除本地规则、协作记录、构建缓存及试用包。
+源码包单独从已提交的 Git 版本生成。例如 0.8.1 使用 `git archive --format=zip --prefix=nodepad/ -o releases/0.8.1/Nodepad-0.8.1-source.zip HEAD`。核对 ZIP 注释里的提交号、文件清单和内容，排除本地规则、协作记录、构建缓存及试用包。
 
 ## 代码入口
 

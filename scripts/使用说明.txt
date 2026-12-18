@@ -1,9 +1,17 @@
-Nodepad {version}  ·  文件编码与换行转换
+Nodepad {version}  ·  正则查找与替换
 
 Windows x64  解压后双击 nodepad.exe，或将 main.cpp 拖到程序图标上。此试用版未经签名，Windows 原生验收待完成。
 Linux x86_64  在解压目录执行 ./nodepad main.cpp。需要图形桌面和文件选择服务。X11 下拼音切换偶尔失败。
 在“帮助”菜单核对版本号。界面语言在“文件 → 设置…”中切换，按 Esc 返回正文。
 To switch to English, choose 文件 → 设置… → English. Switch back via File → Settings… → 简体中文.
+
+当前文件正则查找与替换
+打开 main.cpp 的副本，按 Ctrl+H，点击全词按钮旁的 .*。查找 (greet)，替换为 ${{1}}_city。
+点“全部替换”后，函数定义与调用都变为 greet_city。按 Esc 回到正文，Ctrl+Z 一次撤销。关闭 .* 即恢复字面匹配。
+$0 表示整个匹配，$1 表示第一组，$name 表示命名组，$$ 表示美元符号。替换框按原样保留反斜线。
+超过 10,000 个匹配时请缩小范围。替换内容总量超过替换区间长度加 16 MiB 时会停止。
+Press Ctrl+H and enable .* to replace (greet) with ${{1}}_city in a copy of main.cpp.
+Use Esc and Ctrl+Z to undo. Turn .* off for literal search and replacement.
 
 文件编码与换行
 打开 gbk.txt、gb18030.txt、utf16-le.txt 和 utf16-be.txt。首行均含“中文”，GB18030 样本另有一个笑脸。

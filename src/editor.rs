@@ -124,6 +124,7 @@ struct Buffer {
     document: Document,
     save_format: Format,
     find: Option<find::FindBar>,
+    last_regex: Option<String>,
     text: Entity<EditorState>,
     language: Language,
     brackets: brackets::BracketMatch,
@@ -196,6 +197,9 @@ impl Buffer {
                 }
                 if let Some(index) = editor.tabs.iter().position(|tab| tab.text == *sender) {
                     let tab = &mut editor.tabs[index];
+                    if let Some(bar) = &mut tab.find {
+                        bar.edited(sender, cx);
+                    }
                     let dirty = tab.is_dirty(cx);
                     if dirty != tab.dirty {
                         tab.dirty = dirty;
@@ -239,6 +243,7 @@ impl Buffer {
             words: multi::WordHighlights::new(&text, cx),
             save_format: document.format,
             find: None,
+            last_regex: None,
             document,
             text,
             language,

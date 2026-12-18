@@ -241,3 +241,227 @@ fn replacing_in_source_preserves_bom_and_crlf_on_save(cx: &mut TestAppContext) {
     );
     assert_eq!(h.title(cx), "示例.cpp");
 }
+
+#[gpui_kit::test]
+fn regex_group_replacement_saves_utf16_and_undo_restores_original(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("日志.txt");
+    let original = "🐈 项目=20\r\n数量=3\r\n";
+    let utf16 = |s: &str| {
+        format!("\u{feff}{s}")
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect::<Vec<_>>()
+    };
+    fs::write(&path, utf16(original)).unwrap();
+    let h = Harness::new(cx, crate::document::load(&path).unwrap());
+    h.replacement(cx, r"(?P<key>\p{Han}+)=(\d+)", "$2/$key/$$");
+    h.click(cx, "regex");
+    h.click(cx, "replace-all");
+    assert_eq!(h.value(cx), "🐈 20/项目/$\n3/数量/$\n");
+    assert_eq!(h.title(cx), "日志.txt *");
+    h.press(cx, "escape");
+    h.press(cx, "ctrl-s");
+    assert_eq!(
+        fs::read(&path).unwrap(),
+        utf16("🐈 20/项目/$\r\n3/数量/$\r\n")
+    );
+    h.press(cx, "ctrl-z");
+    assert_eq!(h.value(cx), original.replace("\r\n", "\n"));
+    h.press(cx, "ctrl-s");
+    assert_eq!(fs::read(&path).unwrap(), utf16(original));
+}
+
+#[gpui_kit::test]
+fn regex_navigation_and_single_replace_respect_case_and_word(cx: &mut TestAppContext) {
+    let h = Harness::new(cx, source("note.txt", "x12 X34 _x56 x78猫 🐱x90"));
+    h.replacement(cx, r"x(\d+)", "n$1");
+    h.click(cx, "regex");
+    h.click(cx, "case-insensitive");
+    h.click(cx, "whole-word");
+    h.press(cx, "shift-enter");
+    h.click(cx, "replace-one");
+    assert_eq!(h.value(cx), "x12 X34 _x56 x78猫 🐱n90");
+    h.click(cx, "replace-all");
+    assert_eq!(h.value(cx), "n12 X34 _x56 x78猫 🐱n90");
+}
+
+#[gpui_kit::test]
+fn regex_invalid_pattern_clears_results_until_corrected(cx: &mut TestAppContext) {
+    let h = Harness::new(cx, source("note.txt", "a[ a2"));
+    h.find_text(cx, "a[");
+    assert_eq!(h.match_count(cx), "1/1");
+    h.click(cx, "regex");
+    h.click(cx, "replace-mode");
+    h.update(cx, |window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("regex-error").visible());
+        for id in ["next", "prev", "replace-one", "replace-all"] {
+            assert_eq!(window.find(id).disabled(), Some(true));
+        }
+    });
+    assert_eq!(h.title(cx), "note.txt");
+    h.press(cx, "tab");
+    h.press(cx, "ctrl-a");
+    h.type_text(cx, r"a\d");
+    h.update(cx, |window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("regex-error").is_none());
+    });
+    h.click(cx, "replace-all");
+    assert_eq!(h.value(cx), "a[ ");
+}
+
+#[gpui_kit::test]
+fn regex_zero_width_line_starts_and_multiline_matches(cx: &mut TestAppContext) {
+    let h = Harness::new(cx, source("sample.txt", "标题\n中文\n😺"));
+    h.replacement(cx, "^", "> ");
+    h.click(cx, "regex");
+    h.click(cx, "replace-all");
+    assert_eq!(h.value(cx), "> 标题\n> 中文\n> 😺");
+    h.press(cx, "escape");
+    h.press(cx, "ctrl-z");
+    assert_eq!(h.value(cx), "标题\n中文\n😺");
+    h.press(cx, "ctrl-h");
+    h.type_text(cx, r"中文\n😺");
+    h.press(cx, "tab");
+    h.press(cx, "ctrl-a");
+    h.type_text(cx, "正文");
+    h.click(cx, "replace-one");
+    assert_eq!(h.value(cx), "标题\n正文");
+}
+
+#[gpui_kit::test]
+fn regex_toggle_returns_to_literal_and_preserves_dollar_text(cx: &mut TestAppContext) {
+    let h = Harness::new(cx, source("name.txt", "a.b a-b"));
+    h.replacement(cx, "a.b", "$0");
+    h.click(cx, "regex");
+    h.click(cx, "regex");
+    assert_eq!(h.match_count(cx), "1/1");
+    h.click(cx, "replace-all");
+    assert_eq!(h.value(cx), "$0 a-b");
+}
+
+#[gpui_kit::test]
+fn regex_in_narrow_readonly_file_reveals_folded_match(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.cpp");
+    let original = "int f() {\n    return 123;\r\n}\n";
+    fs::write(&path, original).unwrap();
+    let h = Harness::new(cx, crate::document::load(&path).unwrap());
+    h.resize(cx, 360., 220.);
+    h.press(cx, "ctrl-shift-[");
+    h.press(cx, "ctrl-h");
+    h.type_text(cx, r"\d+");
+    h.click(cx, "regex");
+    h.press(cx, "enter");
+    h.update(cx, |window, cx| {
+        window.render_frame(cx);
+        let state = h.editor.read(cx).current().text.read(cx);
+        assert!(state.display_map().folded_ranges().is_empty());
+        assert!(window.try_find("replace-mode").is_none());
+        assert!(window.try_find("replace-all").is_none());
+        let panel = window.find("search-panel").bounds();
+        assert!(panel.contains(&window.find("regex").bounds().center()));
+        let i = original.find("123").unwrap();
+        assert!(!panel.intersects(&state.range_to_bounds(&(i..i + 3)).unwrap()));
+    });
+    assert_eq!(fs::read(&path).unwrap(), original.as_bytes());
+}
+
+#[gpui_kit::test]
+fn regex_unknown_capture_never_deletes_matches_and_recovers(cx: &mut TestAppContext) {
+    let h = Harness::new(cx, source("sample.txt", "x1 x2"));
+    h.replacement(cx, r"x(\d)", "$2");
+    h.click(cx, "regex");
+    h.update(cx, |window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("regex-error").visible());
+        for id in ["replace-one", "replace-all"] {
+            assert_eq!(window.find(id).disabled(), Some(true));
+        }
+    });
+    // Enabled buttons omit the disabled flag. Verify navigation itself.
+    h.click(cx, "next");
+    h.editor.read_with(cx, |editor, cx| {
+        assert_eq!(editor.current().text.read(cx).selected_range(), 3..5);
+    });
+    assert_eq!(h.title(cx), "sample.txt");
+    h.press(cx, "ctrl-a");
+    h.type_text(cx, "$0-${1}a-$$");
+    h.click(cx, "replace-all");
+    assert_eq!(h.value(cx), "x1-1a-$ x2-2a-$");
+}
+
+#[gpui_kit::test]
+fn regex_queries_stay_in_their_tab_and_follow_body_edits(cx: &mut TestAppContext) {
+    let h = Harness::new(cx, source("orig.txt", "a1 a2"));
+    h.find_text(cx, r"a\d+");
+    h.click(cx, "regex");
+    h.press(cx, "ctrl-n");
+    h.type_text(cx, "a1 a.");
+    h.find_text(cx, "a.");
+    assert_eq!(h.match_count(cx), "1/1");
+    h.press(cx, "ctrl-tab");
+    h.press(cx, "ctrl-end");
+    h.type_text(cx, " a33");
+    assert_eq!(h.value(cx), "a1 a2 a33");
+    h.press(cx, "ctrl-h");
+    h.press(cx, "tab");
+    h.type_text(cx, "[$0]");
+    h.click(cx, "replace-all");
+    assert_eq!(h.value(cx), "[a1] [a2] [a33]");
+    h.press(cx, "escape");
+    h.press(cx, "ctrl-z");
+    assert_eq!(h.value(cx), "a1 a2 a33");
+    h.press(cx, "ctrl-tab");
+    assert_eq!(h.value(cx), "a1 a.");
+}
+
+#[gpui_kit::test]
+fn regex_limit_prevents_partial_replacement(cx: &mut TestAppContext) {
+    let original = "a".repeat(10_001);
+    let h = Harness::new(cx, source("long.txt", &original));
+    h.replacement(cx, "[a]", "b");
+    h.click(cx, "regex");
+    h.update(cx, |window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("regex-error").visible());
+        assert_eq!(window.find("replace-all").disabled(), Some(true));
+    });
+    assert_eq!(h.value(cx), original);
+}
+
+#[gpui_kit::test]
+fn regex_single_empty_matches_progress_by_line_without_rescanning(cx: &mut TestAppContext) {
+    let h = Harness::new(cx, source("x.txt", "a\n中\nc"));
+    h.replacement(cx, "^", ">");
+    h.click(cx, "regex");
+    h.click(cx, "replace-one");
+    assert_eq!(h.value(cx), ">a\n中\nc");
+    h.click(cx, "replace-one");
+    assert_eq!(h.value(cx), ">a\n>中\nc");
+}
+
+#[gpui_kit::test]
+fn regex_oversized_expansion_keeps_original_and_allows_retry(cx: &mut TestAppContext) {
+    let original = "a".repeat(4096);
+    let h = Harness::new(cx, source("sample.txt", &original));
+    h.press(cx, "ctrl-h");
+    h.type_text(cx, "a+");
+    h.press(cx, "tab");
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("$0".repeat(4098))));
+    h.press(cx, "ctrl-v");
+    h.click(cx, "regex");
+    h.click(cx, "replace-all");
+    h.update(cx, |window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("regex-error").visible());
+    });
+    assert_eq!(h.value(cx), original);
+    assert_eq!(h.title(cx), "sample.txt");
+    h.press(cx, "ctrl-a");
+    h.type_text(cx, "short");
+    h.click(cx, "replace-all");
+    assert_eq!(h.value(cx), "short");
+}

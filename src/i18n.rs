@@ -53,6 +53,11 @@ messages! {
     previous_match: "上一个匹配", "Previous Match";
     next_match: "下一个匹配", "Next Match";
     match_case: "区分大小写", "Match Case";
+    regex: "正则表达式", "Regular Expression";
+    invalid_regex: "正则表达式无效", "Invalid regular expression";
+    invalid_capture: "替换引用了不存在的捕获组", "Unknown capture group in replacement";
+    replacement_limit: "替换结果过大，请缩短替换内容", "Replacement too large. Shorten the replacement.";
+    regex_limit: "匹配超过 10,000 处，请缩小查找范围", "More than 10,000 matches. Refine the pattern.";
     whole_word: "全词匹配", "Whole Word";
     close_find: "关闭查找", "Close Find";
     replace_all: "全部替换", "Replace All";
