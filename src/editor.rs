@@ -36,6 +36,8 @@ mod lines;
 mod multi;
 mod navigation;
 mod preferences;
+#[cfg(any(target_os = "linux", test))]
+pub(crate) mod prompt;
 mod save;
 mod tabs;
 mod themes;

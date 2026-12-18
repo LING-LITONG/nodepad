@@ -95,6 +95,8 @@ fn main() {
         .run(move |cx| {
             gpui_kit::init(cx);
             editor::init(cx);
+            #[cfg(target_os = "linux")]
+            editor::prompt::install(cx);
             gpui_kit::component::set_locale(ui.code());
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {

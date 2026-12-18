@@ -1,5 +1,6 @@
 """Package the Linux and Windows release builds from a Linux checkout."""
 
+import hashlib
 import io
 import os
 import re
@@ -62,6 +63,11 @@ def package(target, releases):
                 entry = tarfile.TarInfo(prefix + name)
                 entry.size = len(data)
                 archive.addfile(entry, io.BytesIO(data))
+        with (stage / "SHA256SUMS").open("x", encoding="ascii") as sums:
+            for name in ("Nodepad-Windows-x64.zip", "Nodepad-Linux-x86_64.tar.gz", "nodepad.exe"):
+                with (stage / name).open("rb") as file:
+                    digest = hashlib.file_digest(file, "sha256").hexdigest()
+                sums.write(f"{digest}  {name}\n")
         stage.rename(output)
     return output
 

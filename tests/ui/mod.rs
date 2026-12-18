@@ -21,6 +21,7 @@ mod menus;
 mod multi;
 mod navigation;
 mod pairs;
+mod prompts;
 mod save;
 mod search;
 mod syntax;

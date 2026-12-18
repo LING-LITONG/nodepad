@@ -120,7 +120,7 @@ impl Editor {
         let answer = window.prompt(
             PromptLevel::Warning,
             self.ui.reload_question(),
-            Some(self.ui.reload_warning()),
+            Some(&self.current().file_warning(self.ui.reload_warning())),
             &[
                 PromptButton::cancel(self.ui.cancel()),
                 PromptButton::new(self.ui.reload()),
@@ -168,7 +168,7 @@ impl Editor {
         let answer = window.prompt(
             PromptLevel::Warning,
             title,
-            Some(reason),
+            Some(&self.current().file_warning(reason)),
             &[
                 PromptButton::cancel(self.ui.cancel()),
                 PromptButton::new(self.ui.save_as()),

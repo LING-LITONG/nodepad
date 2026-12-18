@@ -73,6 +73,13 @@ impl Buffer {
             .into_any_element()
     }
 
+    pub(super) fn file_warning(&self, warning: &str) -> String {
+        match &self.document.path {
+            Some(path) => format!("{warning}\n{}", path.display()),
+            None => warning.to_owned(),
+        }
+    }
+
     pub(super) fn filename(&self) -> Option<&str> {
         self.document.path.as_deref()?.file_name()?.to_str()
     }

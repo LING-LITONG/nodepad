@@ -1,3 +1,4 @@
+import hashlib
 import tarfile
 import tempfile
 import tomllib
@@ -52,6 +53,19 @@ class PackageTest(unittest.TestCase):
             self.assertIn(self.version, win.read("使用说明.txt").decode("utf-8-sig"))
         with self.assertRaises(FileExistsError):
             package(self.target, self.output)
+
+    def test_checksums_cover_only_the_distributed_binaries(self):
+        out = package(self.target, self.output)
+        expected = {
+            "nodepad.exe", "Nodepad-Windows-x64.zip", "Nodepad-Linux-x86_64.tar.gz"
+        }
+        lines = (out / "SHA256SUMS").read_text(encoding="ascii").splitlines()
+        self.assertEqual(len(lines), len(expected))
+        for line in lines:
+            checksum, name = line.split("  ")
+            self.assertIn(name, expected)
+            expected.remove(name)
+            self.assertEqual(checksum, hashlib.sha256((out / name).read_bytes()).hexdigest())
 
     def test_mismatched_builds_leave_no_partial_release(self):
         self.linux.write_bytes(self.linux.read_bytes() + b"0")

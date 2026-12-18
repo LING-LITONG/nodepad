@@ -62,7 +62,7 @@ impl Editor {
         let answer = window.prompt(
             PromptLevel::Warning,
             &question,
-            Some(self.ui.discard_warning()),
+            Some(&self.current().file_warning(self.ui.discard_warning())),
             &[
                 PromptButton::ok(self.ui.save()),
                 PromptButton::new(self.ui.discard()),

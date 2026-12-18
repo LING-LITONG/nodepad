@@ -174,7 +174,8 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 - 0.4.0 用 SHA-256 比较原始字节。加载时在去掉 BOM 和转换换行之前计算，保存时按写出的字节计算。切回窗口时后台检查。写回原路径或另存到同一路径时，在替换临时文件前复查目标。覆盖只允许用户确认过的磁盘版本，重新创建使用 `persist_noclobber`。已有文件的复查与替换间仍存在竞态，未使用跨进程锁。另存到其他路径的覆盖确认交给系统文件选择器。
 - 运行 `cargo test --locked recent` 检查最近文件排序、持久化和清空。窗口单测使用内存记录。实测时用独立用户目录，按[阶段 04 清单](plans/2026-12-16-文件打开与管理.md#实现步骤与验收)复查拖放、读写失败、同长度外部改写和删除。
 - 用 `cargo test --locked tab` 复查标签切换、批量打开、排序、滚动、重复路径、关闭保护和窄窗口。按[阶段 05](plans/2026-12-16-多标签编辑.md#步骤和验收)复测实际窗口。用 `cargo run --locked -- src/main.rs src/editor.rs src/main.rs` 检查只出现两个标签并选中第一项。
-- Windows 的打开、首次保存和另存为通过系统文件对话框完成。
+- `cargo test --locked editor::tests::prompts` 验证[提示操作](../tests/ui/prompts.rs)。已有用例使用 GPUI 的模拟对话框。新用例还显式安装 [Linux 提示视图](../src/editor/prompt.rs)，检查焦点、键盘、按钮、滚动与磁盘内容。正式程序只在 Linux 注册该视图。关闭、重读、冲突及错误共用原有的 `window.prompt` 返回索引，取消优先识别 `PromptButton::Cancel`。
+- Windows 的打开、首次保存和另存为通过系统文件对话框完成。Windows 的确认提示保留原生实现。用独立 Wine 虚拟桌面发送按键前先确认警告窗口获得焦点。
 - Linux 打开对话框、首次保存和另存为需要桌面文件选择服务。此次在 Ubuntu 24.04 上用会话 D-Bus、`xdg-desktop-portal` 和 `xdg-desktop-portal-gtk` 验证。X11 使用 Xvfb 和 Openbox，Wayland 使用无头 Sway 并禁用 Xwayland。检查时用临时目录保存，分别比对原件和副本的字节。具体覆盖范围见[工作日志](WORK_LOG.md#2026-12-16--020-linux-原生版验证)。
 - 本地按版本放到 `releases/<版本号>/`，保存独立的 `nodepad.exe`、Windows 试用 ZIP、Linux 试用 tar.gz 和 Git 源码归档。项目的 `.gitignore` 已排除 `/target/` 和 `/releases/`，克隆后按同一目录组织试用包即可。打包时核对版本号与 `Cargo.toml` 一致，并对比解压后程序与构建产物。
 
@@ -193,7 +194,14 @@ python3 -B scripts/package.py
 
 两端均包含[使用说明模板](../scripts/使用说明.txt)生成的说明和十一份示例。0.8.0 增加四份编码样本，由 Python 编码器生成，打包单测对照固定字节。打包后核对 [main.cpp](examples/main.cpp)、[对齐样本](examples/alignment.txt)、[字体配置](examples/nodepad-font.txt)和[中文路径样本](examples/周五%20待办.txt)为 UTF-8 BOM 和 CRLF。[hello.py](examples/hello.py)、[settings.json](examples/settings.json) 与 [Lilac.json](examples/Lilac.json) 使用无 BOM 的 UTF-8 和 LF。解压后比对程序字节与执行权限，再按[集中验收清单](plans/2026-12-18-试用包与集中验收.md)验证。
 
-源码包单独从已提交的 Git 版本生成。例如 0.9.0 使用 `git archive --format=zip --prefix=nodepad/ -o releases/0.9.0/Nodepad-0.9.0-source.zip HEAD`。核对 ZIP 注释里的提交号、文件清单和内容，排除本地规则、协作记录、构建缓存及试用包。
+源码包单独从已提交的 Git 版本生成。例如 1.0.0-rc.1 使用 `git archive --format=zip --prefix=nodepad/ -o releases/1.0.0-rc.1/Nodepad-1.0.0-rc.1-source.zip HEAD`。核对 ZIP 注释里的提交号、文件清单和内容，排除本地规则、协作记录、构建缓存及试用包。
+
+打包脚本在版本目录生成 `SHA256SUMS`，包含两份二进制包和独立的 Windows 程序。核对源码归档后，在该目录执行以下命令补入源码校验值并检查四项。第一条命令只需执行一次。
+
+```sh
+sha256sum Nodepad-1.0.0-rc.1-source.zip >> SHA256SUMS
+sha256sum -c SHA256SUMS
+```
 
 ## 代码入口
 
