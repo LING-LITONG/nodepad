@@ -145,6 +145,14 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 
 [Notepad++ 的默认样式](https://github.com/notepad-plus-plus/npp-usermanual/blob/master/content/docs/preferences.md#style-configurator)为不同语言提供基础字体，[Sublime Text 的字体设置](https://www.sublimetext.com/docs/font.html)允许指定编辑字体。[VS Code 的字体测量实现](https://github.com/microsoft/vscode/blob/main/src/vs/editor/browser/config/fontMeasurements.ts)分别测量半角、全角、空格和数字。Nodepad 在创建编辑区时用 GPUI 的 `layout_width` 检查常用中英文字符。所有语言共用选中的正文字体，主题和菜单字体独立。使用字体本身的排版结果，保留编辑组件的光标定位和选区逻辑。
 
+## 大文件与性能复测
+
+- `Buffer::new` 在打开或重读时按 `document.text.len()` 判断。`LARGE_FILE_BYTES` 为 2 MiB。`large_file_wrap` 为 `None` 时读取普通标签共享的 `appearance.soft_wrap`，为 `Some` 时由本标签维护。`Editor::set_word_wrap` 统一处理各入口。编辑、切换标签和保存不重新分类。
+- `cargo test --locked editor::tests::large_files` 运行[大文件窗口用例](../tests/ui/large_files.rs)。同时核对实际显示行数、普通标签偏好、阈值前后、文件尾修改、BOM 与换行、混合换行只读及中英文窄窗底栏。
+- 用 `python3 scripts/performance_samples.py ../nodepad-samples` 在新目录生成[五份样本](../scripts/performance_samples.py)，约占 34 MiB，全部为 UTF-8、LF。目标已存在时会停止。样本不加入发布包。
+- 分别用两个版本的解压程序打开同一份样本。使用相同的桌面、窗口大小和字体，把普通文件的自动换行设为开启。测量启动到首次编辑、连续翻页、文末输入和峰值内存。每次编辑后撤销并核对修改标记，退出后再启动。样本规格与取值方法见[性能对照](plans/2026-12-18-大文件与性能优化.md#发布程序对照)。Windows 实机另记重启后的首次启动、十次重复启动中位数、机器配置和缩放。
+- 测试折行切换时打开 `long.txt`，点击底栏后等待重新排版。确认左侧行号疏密变化、标题没有星号、磁盘字节未变。关闭再打开应恢复不折行。检查 `small.cpp` 仍按普通文件的偏好显示。
+
 ## 正则查找与替换
 
 - [查找栏](../src/editor/find.rs)分别维护每个标签的查询、替换和模式。正则查找时保留 GPUI 查找会话的大小写、全词状态，将字面查询置空，避免两套匹配同时绘制。关闭时释放高亮集合。
@@ -177,7 +185,7 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 ```sh
 cargo build --release --locked
 cargo build --release --locked --target x86_64-pc-windows-msvc
-python3 -B -m unittest -v scripts.test_package
+python3 -B -m unittest -v scripts.test_package scripts.test_performance_samples
 python3 -B scripts/package.py
 ```
 
@@ -185,7 +193,7 @@ python3 -B scripts/package.py
 
 两端均包含[使用说明模板](../scripts/使用说明.txt)生成的说明和十一份示例。0.8.0 增加四份编码样本，由 Python 编码器生成，打包单测对照固定字节。打包后核对 [main.cpp](examples/main.cpp)、[对齐样本](examples/alignment.txt)、[字体配置](examples/nodepad-font.txt)和[中文路径样本](examples/周五%20待办.txt)为 UTF-8 BOM 和 CRLF。[hello.py](examples/hello.py)、[settings.json](examples/settings.json) 与 [Lilac.json](examples/Lilac.json) 使用无 BOM 的 UTF-8 和 LF。解压后比对程序字节与执行权限，再按[集中验收清单](plans/2026-12-18-试用包与集中验收.md)验证。
 
-源码包单独从已提交的 Git 版本生成。例如 0.8.1 使用 `git archive --format=zip --prefix=nodepad/ -o releases/0.8.1/Nodepad-0.8.1-source.zip HEAD`。核对 ZIP 注释里的提交号、文件清单和内容，排除本地规则、协作记录、构建缓存及试用包。
+源码包单独从已提交的 Git 版本生成。例如 0.9.0 使用 `git archive --format=zip --prefix=nodepad/ -o releases/0.9.0/Nodepad-0.9.0-source.zip HEAD`。核对 ZIP 注释里的提交号、文件清单和内容，排除本地规则、协作记录、构建缓存及试用包。
 
 ## 代码入口
 

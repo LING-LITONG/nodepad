@@ -335,12 +335,15 @@ impl Editor {
                         },
                     ))))
                     .child(div().bg(theme.border).h(px(1.)).w_full())
-                    .child(checkbox(
-                        "soft-wrap",
-                        ui.soft_wrap(),
-                        view.soft_wrap,
-                        |v, on| v.soft_wrap = on,
-                    ))
+                    .child(
+                        Checkbox::new("soft-wrap")
+                            .label(self.wrap_label())
+                            .small()
+                            .checked(self.word_wrap())
+                            .on_click(cx.listener(|editor, checked: &bool, window, cx| {
+                                editor.set_word_wrap(*checked, window, cx);
+                            })),
+                    )
                     .child(checkbox(
                         "show-spaces",
                         ui.show_spaces(),

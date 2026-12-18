@@ -109,7 +109,7 @@ impl Editor {
                 return self.change_view(|v| v.show_spaces = !v.show_spaces, window, cx);
             }
             ViewAction::Wrap => {
-                return self.change_view(|v| v.soft_wrap = !v.soft_wrap, window, cx);
+                return self.set_word_wrap(!self.word_wrap(), window, cx);
             }
             ViewAction::Syntax(language) => return self.set_language(language, window, cx),
             ViewAction::OpenAs(encoding) => return self.choose_file_as(Some(encoding), window, cx),
@@ -146,7 +146,8 @@ impl Editor {
         let layout = self.settings.layout.clone();
         let focus = self.current().text.read(cx).focus_handle(cx);
         let focused = self.focus_mode;
-        let wrap = self.settings.appearance.soft_wrap;
+        let wrap = self.word_wrap();
+        let wrap_label = self.wrap_label();
         menu_button("view-menu", ui.view()).dropdown_menu_with_anchor(
             Anchor::TopLeft,
             move |menu, window, cx| {
@@ -196,7 +197,7 @@ impl Editor {
                         Box::new(ViewAction::Tree),
                         focused,
                     )
-                    .menu_with_check(ui.soft_wrap(), wrap, Box::new(ViewAction::Wrap))
+                    .menu_with_check(wrap_label, wrap, Box::new(ViewAction::Wrap))
                     .separator()
                     .menu_with_check(
                         if focused {

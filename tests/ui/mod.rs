@@ -13,6 +13,7 @@ mod files;
 mod focus;
 mod folds;
 mod input;
+mod large_files;
 mod layout;
 mod lines;
 mod locale;

@@ -1,4 +1,4 @@
-//! Window-wide presentation settings. Never rebuild a buffer to change its view.
+//! Presentation settings for the window and individual large files. Never rebuild a buffer to change its view.
 use super::*;
 use crate::settings::{Appearance, ColorMode, DEFAULT_SIZE, Palette, SIZES};
 use gpui_kit::{HitboxBehavior, ScrollDelta, ScrollEvent, canvas, component::input::TabSize};
@@ -25,6 +25,32 @@ impl EditorSettings {
 }
 
 impl Editor {
+    pub(super) fn word_wrap(&self) -> bool {
+        self.current()
+            .large_file_wrap
+            .unwrap_or(self.settings.appearance.soft_wrap)
+    }
+
+    pub(super) fn wrap_label(&self) -> &'static str {
+        if self.current().large_file_wrap.is_some() {
+            self.ui.wrap_this_file()
+        } else {
+            self.ui.soft_wrap()
+        }
+    }
+
+    pub(super) fn set_word_wrap(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let tab = &mut self.tabs[self.active];
+        if let Some(wrap) = &mut tab.large_file_wrap {
+            *wrap = on;
+            tab.text
+                .update(cx, |state, cx| state.set_soft_wrap(on, window, cx));
+            cx.notify();
+        } else {
+            self.change_view(|view| view.soft_wrap = on, window, cx);
+        }
+    }
+
     pub(super) fn toggle_appearance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_find(window, cx);
         self.appearance_open = !self.appearance_open;
@@ -62,7 +88,7 @@ impl Editor {
                             .tab_size(tab.language, state.indent_tab_size().hard_tabs);
                         state.set_tab_size(size, cx);
                     }
-                    if view.soft_wrap != before.soft_wrap {
+                    if view.soft_wrap != before.soft_wrap && tab.large_file_wrap.is_none() {
                         state.set_soft_wrap(view.soft_wrap, window, cx);
                     }
                     if view.show_spaces != before.show_spaces {

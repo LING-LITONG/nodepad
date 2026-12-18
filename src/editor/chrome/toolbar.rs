@@ -15,7 +15,7 @@ struct Tool {
     shortcut: &'static str,
 }
 
-fn tools(ui: UiLanguage) -> Vec<Tool> {
+fn tools(ui: UiLanguage, wrap_label: &'static str) -> Vec<Tool> {
     use IconName as I;
     let tool = |group, id, label, icon, shortcut, action: Box<dyn Action>| Tool {
         group,
@@ -135,7 +135,7 @@ fn tools(ui: UiLanguage) -> Vec<Tool> {
         tool(
             4,
             "tool-wrap",
-            ui.soft_wrap(),
+            wrap_label,
             I::TextWrap,
             "",
             Box::new(ViewAction::Wrap),
@@ -194,7 +194,7 @@ pub(super) fn customize(
         .max_h(window.viewport_size().height - px(65.))
         .menu(ui.reset_tools(), Box::new(ViewAction::ResetTools))
         .separator();
-    for tool in tools(ui)
+    for tool in tools(ui, ui.soft_wrap())
         .into_iter()
         .filter(|tool| mode != Toolbar::Compact || tool.compact())
     {
@@ -214,7 +214,7 @@ impl Editor {
         let disabled = tool.disabled(locked, self.current().language);
         let selected = match tool.id {
             "tool-spaces" => self.settings.appearance.show_spaces,
-            "tool-wrap" => self.settings.appearance.soft_wrap,
+            "tool-wrap" => self.word_wrap(),
             "tool-tree" => self.settings.layout.file_tree,
             _ => false,
         };
@@ -252,12 +252,14 @@ impl Editor {
     }
 
     fn visible_tools(&self) -> impl Iterator<Item = Tool> + '_ {
-        tools(self.ui).into_iter().filter(|tool| {
-            tool.visible(
-                &self.settings.layout.hidden_tools,
-                self.current().document.format.read_only(),
-            )
-        })
+        tools(self.ui, self.wrap_label())
+            .into_iter()
+            .filter(|tool| {
+                tool.visible(
+                    &self.settings.layout.hidden_tools,
+                    self.current().document.format.read_only(),
+                )
+            })
     }
 
     pub(super) fn small_save(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
@@ -326,6 +328,7 @@ impl Editor {
         let locked = self.current().document.format.read_only();
         let hidden = self.settings.layout.hidden_tools.clone();
         let language = self.current().language;
+        let wrap_label = self.wrap_label();
         Button::new("more-tools")
             .small()
             .ghost()
@@ -336,7 +339,7 @@ impl Editor {
                     .action_context(focus.clone())
                     .scrollable(true)
                     .max_h(window.viewport_size().height - px(82.));
-                for tool in tools(ui) {
+                for tool in tools(ui, wrap_label) {
                     if tool.visible(&hidden, locked) {
                         let disabled = tool.disabled(locked, language);
                         menu = menu.menu_with_icon_and_disabled(

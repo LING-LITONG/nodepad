@@ -125,6 +125,9 @@ messages! {
     zoom_reset: "恢复默认字号", "Reset zoom";
     tab_width: "Tab 宽度", "Tab width";
     soft_wrap: "自动换行", "Word wrap";
+    wrap_this_file: "自动换行（仅此文件）", "Word wrap (this file)";
+    large_wrapped: "大文件 · 自动折行", "Large file · Wrap on";
+    large_unwrapped: "大文件 · 不折行", "Large file · Wrap off";
     show_spaces: "显示空格和制表符", "Show spaces and tabs";
     show_endings: "显示行尾符号", "Show line endings";
     auto_close: "自动补全括号和引号", "Auto-close Brackets and Quotes";

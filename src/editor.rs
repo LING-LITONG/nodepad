@@ -119,7 +119,13 @@ enum Activity {
     Saving { next: Option<Rope> },
 }
 
+// GPUI lays out soft wrapping for the entire buffer before the first frame.
+// Classify the decoded text once, so typing and saving never change its layout.
+const LARGE_FILE_BYTES: usize = 2 * 1024 * 1024;
+
 struct Buffer {
+    // None follows the shared preference. Large files have a tab-local choice.
+    large_file_wrap: Option<bool>,
     untitled: usize,
     document: Document,
     save_format: Format,
@@ -175,12 +181,13 @@ impl Buffer {
         cx: &mut Context<Editor>,
     ) -> Self {
         let language = Language::detect(document.path.as_deref());
+        let large_file_wrap = (document.text.len() >= LARGE_FILE_BYTES).then_some(false);
         let text = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language(language.id)
                 .line_number(!settings.layout.hide_numbers)
                 .tab_size(settings.tab_size(language, false))
-                .soft_wrap(settings.appearance.soft_wrap)
+                .soft_wrap(large_file_wrap.unwrap_or(settings.appearance.soft_wrap))
                 .show_whitespaces(settings.appearance.show_spaces)
                 .auto_close(settings.auto_close && language.is_code())
                 .indent_guides(settings.indent_guides && language.is_code())
@@ -239,6 +246,7 @@ impl Buffer {
 
         Self {
             untitled: 1,
+            large_file_wrap,
             brackets: brackets::BracketMatch::new(&text, cx),
             words: multi::WordHighlights::new(&text, cx),
             save_format: document.format,

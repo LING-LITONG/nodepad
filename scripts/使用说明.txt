@@ -1,9 +1,16 @@
-Nodepad {version}  ·  正则查找与替换
+Nodepad {version}  ·  大文件与性能优化
 
 Windows x64  解压后双击 nodepad.exe，或将 main.cpp 拖到程序图标上。此试用版未经签名，Windows 原生验收待完成。
 Linux x86_64  在解压目录执行 ./nodepad main.cpp。需要图形桌面和文件选择服务。X11 下拼音切换偶尔失败。
 在“帮助”菜单核对版本号。界面语言在“文件 → 设置…”中切换，按 Esc 返回正文。
 To switch to English, choose 文件 → 设置… → English. Switch back via File → Settings… → 简体中文.
+
+大文件
+打开或重读时，解码并统一换行后的 UTF-8 正文达到 2 MiB，当前标签默认不折行。
+点击底栏“大文件 · 不折行”或“视图 → 自动换行（仅此文件）”可切换。窄窗口下底栏只显示折行图标。
+该设置不影响其他标签和保存内容，重新打开后重置。超长行翻页慢时可开启折行，首次排版需要等待。
+Files with at least 2 MiB of decoded UTF-8 text open with wrapping off. Use View → Word wrap (this file)
+or the wrap icon in the status bar. This choice lasts for the current tab only.
 
 当前文件正则查找与替换
 打开 main.cpp 的副本，按 Ctrl+H，点击全词按钮旁的 .*。查找 (greet)，替换为 ${{1}}_city。

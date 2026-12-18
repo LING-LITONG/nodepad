@@ -4,6 +4,7 @@ use gpui_kit::{
     Anchor, Focusable,
     base::TestSupportExt as _,
     component::{
+        Selectable,
         input::{Escape, Input, InputState, Position},
         menu::DropdownMenu,
     },
@@ -151,9 +152,10 @@ impl Editor {
         let (line, column) = (position.line + 1, position.character + 1);
         let cursors = state.selections().len();
         let width = window.viewport_size().width;
+        let compact_large = self.current().large_file_wrap.is_some() && width < px(800.);
         let location = if cursors > 1 {
             self.ui.cursor_count(cursors)
-        } else if width >= px(550.) {
+        } else if width >= px(550.) && !compact_large {
             self.ui.position(line, column)
         } else {
             format!("{line}:{column}")
@@ -196,6 +198,24 @@ impl Editor {
                     .tooltip(format!("{}  Ctrl+G", ui.go_to_line()))
                     .on_click(cx.listener(|editor, _, window, cx| editor.open_jump(window, cx))),
             )
+            .when_some(self.current().large_file_wrap, |bar, wrap| {
+                let label = if wrap {
+                    ui.large_wrapped()
+                } else {
+                    ui.large_unwrapped()
+                };
+                bar.child(divider()).child(
+                    item("large-wrap")
+                        .icon(IconName::TextWrap)
+                        .when(width >= px(1024.), |button| button.label(label))
+                        .selected(wrap)
+                        .accessibility_label(label)
+                        .tooltip(format!("{} · {}", label, ui.wrap_this_file()))
+                        .on_click(cx.listener(|editor, _, window, cx| {
+                            editor.change_layout(&chrome::ViewAction::Wrap, window, cx)
+                        })),
+                )
+            })
             .child(div().flex_1())
             .when(
                 matches!(self.activity, Activity::Saving { .. }) && width >= px(650.),
@@ -230,7 +250,9 @@ impl Editor {
             })
             .when(format.read_only(), |bar| {
                 bar.child(Icon::new(IconName::Lock).small())
-                    .when(width >= px(460.), |bar| bar.child(ui.read_only()))
+                    .when(width >= px(460.) && !compact_large, |bar| {
+                        bar.child(ui.read_only())
+                    })
             })
             .when(!format.read_only() && width >= px(730.), |bar| {
                 bar.child(div().px_2().child(ui.insert_mode()))
