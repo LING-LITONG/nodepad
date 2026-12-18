@@ -42,7 +42,7 @@ impl Editor {
             ))
         } else {
             if mode == SaveMode::Current
-                && self.current().save_bom == self.current().document.format.bom
+                && self.current().save_format == self.current().document.format
                 && snapshot == self.current().document.text
                 && self.current().external.is_none()
                 && self.current().dismissed.is_none()
@@ -68,9 +68,11 @@ impl Editor {
             .filter(|(i, _)| choosing && *i != self.active)
             .filter_map(|(_, tab)| tab.document.path.clone())
             .collect();
-        let format = crate::document::Format {
-            bom: self.current().save_bom,
-            ..self.current().document.format
+        let format = self.current().save_format;
+        let read_as = if self.current().document.format.encoding != format.encoding {
+            Some(format.encoding.without_bom())
+        } else {
+            self.current().document.read_as
         };
         let baseline = self.current().document.version;
         cx.spawn_in(window, async move |this, cx| {
@@ -117,6 +119,7 @@ impl Editor {
                             path: Some(destination),
                             text,
                             format,
+                            read_as,
                             version,
                         })),
                         WriteOutcome::Conflict(version) => Ok(SaveResult::Conflict(version)),

@@ -1,6 +1,6 @@
 use crate::{
     OpenError,
-    document::{Document, Endings, Version},
+    document::{Document, Encoding, Endings, Format, Version},
     i18n::UiLanguage,
     language::{self, Language, PLAIN},
     settings::EditorSettings,
@@ -122,7 +122,7 @@ enum Activity {
 struct Buffer {
     untitled: usize,
     document: Document,
-    save_bom: bool,
+    save_format: Format,
     find: Option<find::FindBar>,
     text: Entity<EditorState>,
     language: Language,
@@ -237,7 +237,7 @@ impl Buffer {
             untitled: 1,
             brackets: brackets::BracketMatch::new(&text, cx),
             words: multi::WordHighlights::new(&text, cx),
-            save_bom: document.format.bom,
+            save_format: document.format,
             find: None,
             document,
             text,

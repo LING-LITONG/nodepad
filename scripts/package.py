@@ -15,13 +15,17 @@ EXAMPLES = ROOT / "doc" / "examples"
 
 
 def samples():
-    # Exercise both document formats on both platforms, independent of Git EOL settings.
+    # Exercise both line endings on both platforms, independent of Git EOL settings.
     files = {}
     for name in ("main.cpp", "alignment.txt", "nodepad-font.txt", "周五 待办.txt"):
         text = (EXAMPLES / name).read_text(encoding="utf-8-sig")
         files[name] = text.replace("\n", "\r\n").encode("utf-8-sig")
     for name in ("hello.py", "settings.json", "Lilac.json"):
         files[name] = (EXAMPLES / name).read_text(encoding="utf-8-sig").encode()
+    files["gbk.txt"] = "中文\r\nGBK\r\n".encode("gbk")
+    files["gb18030.txt"] = "中文😀\nGB18030\n".encode("gb18030")
+    files["utf16-le.txt"] = "\ufeff中文\r\n".encode("utf-16-le")
+    files["utf16-be.txt"] = "\ufeff中文\n".encode("utf-16-be")
     return files
 
 

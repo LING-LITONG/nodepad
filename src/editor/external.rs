@@ -97,6 +97,15 @@ impl Editor {
     }
 
     pub(super) fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reload_as(self.current().document.read_as, window, cx);
+    }
+
+    pub(super) fn reload_as(
+        &mut self,
+        encoding: Option<Encoding>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !matches!(self.activity, Activity::Idle) {
             return;
         }
@@ -104,7 +113,7 @@ impl Editor {
             return;
         };
         if !self.is_dirty(cx) {
-            self.reload_path(path, window, cx);
+            self.reload_path(path, encoding, window, cx);
             return;
         }
         self.activity = Activity::Prompt;
@@ -123,7 +132,7 @@ impl Editor {
             let _ = this.update_in(cx, |editor, window, cx| {
                 editor.activity = Activity::Idle;
                 if let Ok(1) = answer {
-                    editor.reload_path(path, window, cx);
+                    editor.reload_path(path, encoding, window, cx);
                 } else {
                     editor.focus_text(window, cx);
                 }

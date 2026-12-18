@@ -88,7 +88,7 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 
 - `src/editor/chrome.rs` 和 `src/editor/chrome/` 负责标题栏、视图菜单、工具栏和已打开文件树。快捷按钮与菜单将操作发送到当前文档的焦点句柄。布局保存在 `editor.json` 的 `layout` 字段。专注模式仅在内存中生效。
 - `src/editor/find.rs` 管理每个标签的查找和替换输入框。通过 `set_search_query` 驱动 GPUI 的匹配、折叠展开与替换，使用 `search_session().is_active()` 判断查找状态。仅内置面板使用 `open` 标志。
-- `Buffer::save_bom` 表示待保存的 BOM 选项，`Document::format` 记录上次读取或保存的格式。计算未保存状态和跳过重复保存时都比较两者。
+- `Buffer::save_format` 表示待保存的编码、BOM 和换行，`Document::format` 记录上次读取或保存的格式。计算未保存状态和跳过重复保存时都比较两者。
 - 用 `cargo test --locked editor::tests::chrome` 检查[工具栏、文件树、编码、查找与窗口边界](../tests/ui/chrome.rs)，用 `cargo test --locked toolbar_and_layout` 检查视图偏好写回和缺省值。完整模式提供另存为图标，按钮测试先通过视图菜单进入完整模式。
 
 ## 主题文件格式
@@ -145,6 +145,13 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 
 [Notepad++ 的默认样式](https://github.com/notepad-plus-plus/npp-usermanual/blob/master/content/docs/preferences.md#style-configurator)为不同语言提供基础字体，[Sublime Text 的字体设置](https://www.sublimetext.com/docs/font.html)允许指定编辑字体。[VS Code 的字体测量实现](https://github.com/microsoft/vscode/blob/main/src/vs/editor/browser/config/fontMeasurements.ts)分别测量半角、全角、空格和数字。Nodepad 在创建编辑区时用 GPUI 的 `layout_width` 检查常用中英文字符。所有语言共用选中的正文字体，主题和菜单字体独立。使用字体本身的排版结果，保留编辑组件的光标定位和选区逻辑。
 
+## 文件编码与换行
+
+- [文件编解码](../src/document/encoding.rs)先匹配 BOM。无 BOM 且长度为偶数时，检查前 4096 字节中成对字节的单侧零值，至少两对且占三分之一时推断 UTF-16 字节序。其余按严格 UTF-8、GBK、GB18030 的顺序处理。固定读取编码时保留同编码 BOM，拒绝冲突。
+- `encoding_rs` 的 GBK 和 GB18030 解码器接受相同的输入范围。读取后用候选编码回写并比对原始字节，区分 GBK 子集与四字节序列。对无法原样回写的映射拒绝读取。保存时拒绝替换和有损映射。UTF-16 用 Rust 的 `encode_utf16` 按所选字节序输出。转换整份文档需要额外内存。
+- `Document::read_as` 保存本标签的手选读取方式。转换编码成功后，外部修改的重新加载沿用新编码。点击“自动识别”可重置。磁盘摘要始终覆盖原始字节。只有保存成功才更新格式基准，关闭时转码失败不会丢弃文档。
+- `cargo test --locked encoding` 覆盖[字节用例](../src/document.rs)和[窗口操作](../tests/ui/encoding.rs)。实际试用包检查见[操作说明](usage.md#文件编码与换行)。
+
 ## 保存测试与本地归档
 
 - 用 `cargo test --locked document` 验证格式和写入，用 `cargo test --locked editor` 验证操作、对话框响应和关闭保护。测试从临时目录创建样本，模拟写入中断、文件选择取消及保存期间继续编辑。
@@ -169,15 +176,15 @@ python3 -B scripts/package.py
 
 脚本从 Cargo.toml 读取版本，检查 ELF、PE 文件标记和帮助菜单中的版本字符串。输出到 `releases/<版本号>/`，已有目录会被拒绝。版本检查不能区分同版本的不同提交，打包前需从待交付提交重新构建。按上文独立检查 PE 架构、导入表和着色器。
 
-两端均包含[使用说明模板](../scripts/使用说明.txt)生成的说明和七份示例。打包后核对 [main.cpp](examples/main.cpp)、[对齐样本](examples/alignment.txt)、[字体配置](examples/nodepad-font.txt)和[中文路径样本](examples/周五%20待办.txt)为 UTF-8 BOM 和 CRLF。[hello.py](examples/hello.py)、[settings.json](examples/settings.json) 与 [Lilac.json](examples/Lilac.json) 使用无 BOM 的 UTF-8 和 LF。解压后比对程序字节与执行权限，再按[集中验收清单](plans/2026-12-18-试用包与集中验收.md)验证。
+两端均包含[使用说明模板](../scripts/使用说明.txt)生成的说明和十一份示例。0.8.0 增加四份编码样本，由 Python 编码器生成，打包单测对照固定字节。打包后核对 [main.cpp](examples/main.cpp)、[对齐样本](examples/alignment.txt)、[字体配置](examples/nodepad-font.txt)和[中文路径样本](examples/周五%20待办.txt)为 UTF-8 BOM 和 CRLF。[hello.py](examples/hello.py)、[settings.json](examples/settings.json) 与 [Lilac.json](examples/Lilac.json) 使用无 BOM 的 UTF-8 和 LF。解压后比对程序字节与执行权限，再按[集中验收清单](plans/2026-12-18-试用包与集中验收.md)验证。
 
-源码包单独从已提交的 Git 版本生成。例如 0.7.1 使用 `git archive --format=zip --prefix=nodepad/ -o releases/0.7.1/Nodepad-0.7.1-source.zip HEAD`。核对 ZIP 注释里的提交号、文件清单和内容，排除本地规则、协作记录、构建缓存及试用包。
+源码包单独从已提交的 Git 版本生成。例如 0.8.0 使用 `git archive --format=zip --prefix=nodepad/ -o releases/0.8.0/Nodepad-0.8.0-source.zip HEAD`。核对 ZIP 注释里的提交号、文件清单和内容，排除本地规则、协作记录、构建缓存及试用包。
 
 ## 代码入口
 
 - `src/main.rs` 读取启动参数、创建窗口并跟随系统外观。Windows 窗口创建返回错误时，通过 `MessageBoxW` 显示错误链。
 - `src/code_font.rs` 读取可执行文件旁的字体偏好、测量字宽和选择正文字体。
-- `src/document.rs` 读取 UTF-8 文件，记录格式，拒绝混合换行写入，提供版本比较和临时文件替换逻辑。
+- `src/document.rs` 按自动识别或手选编码读取文件，记录格式，拒绝混合换行写入，提供版本比较和临时文件替换逻辑。
 - `src/editor.rs` 维护窗口、标签数组和当前索引。各标签持有独立的文档及编辑组件，切换只改变当前项和焦点。
 - `src/editor/tabs.rs` 管理标签栏、溢出菜单、拖动排序和切换。以编辑实体标识跟踪排序前后的当前项。
 - `src/editor/close.rs` 处理单项关闭和关窗。整窗确认结束前保留已选择放弃的正文，取消或保存失败时不删除标签。

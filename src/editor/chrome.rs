@@ -43,7 +43,9 @@ pub(super) enum ViewAction {
     Focus,
     Spaces,
     Wrap,
-    Bom(bool),
+    OpenAs(Encoding),
+    ReloadAs(Option<Encoding>),
+    SaveFormat(Format),
     Syntax(Language),
 }
 
@@ -110,9 +112,13 @@ impl Editor {
                 return self.change_view(|v| v.soft_wrap = !v.soft_wrap, window, cx);
             }
             ViewAction::Syntax(language) => return self.set_language(language, window, cx),
-            ViewAction::Bom(bom) => {
-                if !self.current().document.format.read_only() {
-                    self.tabs[self.active].save_bom = bom;
+            ViewAction::OpenAs(encoding) => return self.choose_file_as(Some(encoding), window, cx),
+            ViewAction::ReloadAs(encoding) => return self.reload_as(encoding, window, cx),
+            ViewAction::SaveFormat(format) => {
+                if !self.current().document.format.read_only()
+                    && format != self.current().save_format
+                {
+                    self.tabs[self.active].save_format = format;
                     self.placeholder = false;
                     self.refresh(window, cx);
                 }
@@ -239,28 +245,82 @@ impl Editor {
         }
     }
 
+    pub(super) fn endings_choices(
+        &self,
+        cx: &Context<Self>,
+    ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + Clone + use<> {
+        let focus = self.current().text.read(cx).focus_handle(cx);
+        let format = self.current().save_format;
+        move |menu, _, _| {
+            let mut menu = menu.action_context(focus.clone()).min_w(px(128.));
+            for (endings, label) in [(Endings::Lf, "LF"), (Endings::CrLf, "CRLF")] {
+                menu = menu.menu_with_check_and_disabled(
+                    label,
+                    format.endings == endings,
+                    Box::new(ViewAction::SaveFormat(Format { endings, ..format })),
+                    format.read_only(),
+                );
+            }
+            menu
+        }
+    }
+
     pub(super) fn encoding_choices(
         &self,
         cx: &Context<Self>,
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + Clone + use<> {
         let focus = self.current().text.read(cx).focus_handle(cx);
-        let bom = self.current().save_bom;
-        let locked = self.current().document.format.read_only();
-        move |menu, _, _| {
-            menu.action_context(focus.clone())
-                .min_w(px(145.))
-                .menu_with_check_and_disabled(
-                    "UTF-8",
-                    !bom,
-                    Box::new(ViewAction::Bom(false)),
-                    locked,
-                )
-                .menu_with_check_and_disabled(
-                    "UTF-8 BOM",
-                    bom,
-                    Box::new(ViewAction::Bom(true)),
-                    locked,
-                )
+        let format = self.current().save_format;
+        let has_path = self.current().document.path.is_some();
+        let endings = self.endings_choices(cx);
+        let ui = self.ui;
+        move |menu, window, cx| {
+            let height = window.viewport_size().height - px(56.);
+            let mut menu = menu
+                .action_context(focus.clone())
+                .min_w(px(206.))
+                .scrollable(true)
+                .max_h(height);
+            for reopen in [false, true] {
+                if reopen && !has_path {
+                    continue;
+                }
+                let label = if reopen { ui.reload_as() } else { ui.open_as() };
+                let sub_focus = focus.clone();
+                menu = menu.submenu(label, window, cx, move |menu, _, _| {
+                    let mut menu = menu
+                        .action_context(sub_focus.clone())
+                        .min_w(px(148.))
+                        .scrollable(true)
+                        .max_h(height);
+                    if reopen {
+                        menu =
+                            menu.menu(ui.detect_encoding(), Box::new(ViewAction::ReloadAs(None)));
+                    }
+                    for encoding in Encoding::READ {
+                        let action = if reopen {
+                            ViewAction::ReloadAs(Some(encoding))
+                        } else {
+                            ViewAction::OpenAs(encoding)
+                        };
+                        menu = menu.menu(encoding.label(), Box::new(action));
+                    }
+                    menu
+                });
+            }
+            menu = menu
+                .submenu(ui.line_endings(), window, cx, endings.clone())
+                .separator()
+                .label(ui.save_encoding());
+            for encoding in Encoding::WRITE {
+                menu = menu.menu_with_check_and_disabled(
+                    encoding.label(),
+                    format.encoding == encoding,
+                    Box::new(ViewAction::SaveFormat(Format { encoding, ..format })),
+                    format.read_only(),
+                );
+            }
+            menu
         }
     }
 

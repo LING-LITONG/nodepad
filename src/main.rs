@@ -176,7 +176,15 @@ fn open(path: Option<&Path>) -> Result<Document, OpenError> {
     let Some(path) = path else {
         return Ok(Document::default());
     };
-    document::load(path).map_err(|error| OpenError {
+    open_as(path, None)
+}
+
+fn open_as(path: &Path, encoding: Option<document::Encoding>) -> Result<Document, OpenError> {
+    match encoding {
+        Some(enc) => document::load_as(path, Some(enc)),
+        None => document::load(path),
+    }
+    .map_err(|error| OpenError {
         path: path.to_owned(),
         error,
     })

@@ -139,12 +139,8 @@ impl Editor {
         window: &Window,
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
-        let format = self.current().document.format;
-        let encoding = if self.current().save_bom {
-            "UTF-8 BOM"
-        } else {
-            "UTF-8"
-        };
+        let format = self.current().save_format;
+        let encoding = format.encoding.label();
         let endings = match format.endings {
             Endings::Lf => "LF",
             Endings::CrLf => "CRLF",
@@ -224,7 +220,12 @@ impl Editor {
                         .dropdown_menu_with_anchor(Anchor::BottomRight, self.encoding_choices(cx)),
                 )
                 .child(divider())
-                .child(div().px_2().child(endings))
+                .child(
+                    item("endings-status")
+                        .label(endings)
+                        .tooltip(ui.line_endings())
+                        .dropdown_menu_with_anchor(Anchor::BottomRight, self.endings_choices(cx)),
+                )
                 .child(divider())
             })
             .when(format.read_only(), |bar| {

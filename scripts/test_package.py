@@ -28,6 +28,7 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(out.name, self.version)
         examples = {
             "main.cpp", "hello.py", "settings.json", "alignment.txt", "nodepad-font.txt",
+            "gbk.txt", "gb18030.txt", "utf16-le.txt", "utf16-be.txt",
             "周五 待办.txt", "Lilac.json", "使用说明.txt",
         }
         prefix = f"nodepad-{self.version}/"
@@ -42,6 +43,10 @@ class PackageTest(unittest.TestCase):
             for name in examples - {"使用说明.txt"}:
                 self.assertEqual(win.read(name), linux.extractfile(prefix + name).read())
             self.assertTrue(win.read("main.cpp").startswith(b"\xef\xbb\xbf#include <iostream>\r\n"))
+            self.assertEqual(win.read("gbk.txt"), b"\xd6\xd0\xce\xc4\r\nGBK\r\n")
+            self.assertEqual(win.read("gb18030.txt"), b"\xd6\xd0\xce\xc4\x94\x39\xfc\x36\nGB18030\n")
+            self.assertEqual(win.read("utf16-le.txt"), b"\xff\xfe\x2d\x4e\x87\x65\r\0\n\0")
+            self.assertEqual(win.read("utf16-be.txt"), b"\xfe\xff\x4e\x2d\x65\x87\0\n")
             self.assertNotIn(b"\r", win.read("hello.py"))
             self.assertEqual(win.read("Lilac.json").decode(), (ROOT / "doc/examples/Lilac.json").read_text())
             self.assertIn(self.version, win.read("使用说明.txt").decode("utf-8-sig"))

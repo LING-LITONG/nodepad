@@ -52,7 +52,7 @@ fn jump_to_line_works_in_empty_and_read_only_documents(cx: &mut TestAppContext) 
                 text: "a\nb\n".into(),
                 format: crate::document::Format {
                     endings: Endings::Mixed,
-                    bom: false,
+                    encoding: Default::default(),
                 },
                 ..Document::default()
             },

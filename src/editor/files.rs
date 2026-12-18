@@ -5,6 +5,15 @@ use std::collections::HashMap;
 
 impl Editor {
     pub(super) fn choose_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.choose_file_as(None, window, cx);
+    }
+
+    pub(super) fn choose_file_as(
+        &mut self,
+        encoding: Option<Encoding>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !matches!(self.activity, Activity::Idle) {
             return;
         }
@@ -12,7 +21,7 @@ impl Editor {
         let choice = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
-            multiple: true,
+            multiple: encoding.is_none(),
             prompt: None,
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -21,7 +30,7 @@ impl Editor {
                 editor.activity = Activity::Idle;
                 match result {
                     Ok(Ok(Some(paths))) if !paths.is_empty() => {
-                        editor.open_files(paths, window, cx)
+                        editor.open_files_as(paths, encoding, window, cx)
                     }
                     Ok(Ok(_)) => editor.focus_text(window, cx),
                     _ => editor.show_error(
@@ -39,6 +48,16 @@ impl Editor {
     pub(crate) fn open_files(
         &mut self,
         paths: Vec<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_files_as(paths, None, window, cx);
+    }
+
+    fn open_files_as(
+        &mut self,
+        paths: Vec<PathBuf>,
+        encoding: Option<Encoding>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -72,7 +91,7 @@ impl Editor {
                             opened.push(index);
                             continue;
                         }
-                        match crate::open(Some(&path)) {
+                        match crate::open_as(&path, encoding) {
                             Ok(document) => {
                                 let index = existing.len() + documents.len();
                                 known.extend(keys.into_iter().map(|key| (key, index)));
@@ -87,6 +106,9 @@ impl Editor {
                 .await;
             let _ = this.update_in(cx, |editor, window, cx| {
                 editor.activity = Activity::Idle;
+                // Explicit encoding choices open one path. An existing tab must
+                // follow the same confirmation path as Reopen with Encoding.
+                let reopen = encoding.is_some() && documents.is_empty();
                 for doc in documents {
                     editor
                         .tabs
@@ -105,6 +127,9 @@ impl Editor {
                     editor.placeholder = false;
                     editor.tabs[index].dismissed = None;
                     editor.switch_to(index, window, cx);
+                    if reopen {
+                        editor.reload_as(encoding, window, cx);
+                    }
                 }
                 if let Some(first) = failures.first() {
                     let title = editor.ui.open_failures(failures.len());
@@ -118,6 +143,7 @@ impl Editor {
     pub(super) fn reload_path(
         &mut self,
         path: PathBuf,
+        encoding: Option<Encoding>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -125,7 +151,7 @@ impl Editor {
         self.activity = Activity::Opening;
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
-                .background_spawn(async move { crate::open(Some(&path)) })
+                .background_spawn(async move { crate::open_as(&path, encoding) })
                 .await;
             let _ = this.update_in(cx, |editor, window, cx| {
                 editor.activity = Activity::Idle;

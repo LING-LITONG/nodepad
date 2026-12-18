@@ -1,3 +1,6 @@
+mod encoding;
+pub use encoding::Encoding;
+
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
@@ -12,6 +15,7 @@ pub enum FileProblem {
     NotFile,
     MixedEndings,
     ReadOnly,
+    Unrepresentable(Encoding),
 }
 
 impl std::error::Error for FileProblem {}
@@ -28,6 +32,7 @@ pub struct Document {
     pub path: Option<PathBuf>,
     pub text: String,
     pub format: Format,
+    pub read_as: Option<Encoding>,
     pub version: Version,
 }
 
@@ -65,9 +70,9 @@ pub enum WriteOutcome {
     Conflict(Version),
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Format {
-    pub bom: bool,
+    pub encoding: Encoding,
     pub endings: Endings,
 }
 
@@ -97,18 +102,19 @@ pub fn path_keys(path: &Path) -> impl Iterator<Item = PathBuf> {
 }
 
 pub fn load(path: &Path) -> io::Result<Document> {
+    load_as(path, None)
+}
+
+pub fn load_as(path: &Path, read_as: Option<Encoding>) -> io::Result<Document> {
     if !fs::metadata(path)?.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             FileProblem::NotFile,
         ));
     }
-    let mut text = fs::read_to_string(path)?;
-    let version = Version::Content(Sha256::digest(text.as_bytes()).into());
-    let bom = text.starts_with('\u{feff}');
-    if bom {
-        text.remove(0);
-    }
+    let bytes = fs::read(path)?;
+    let version = Version::Content(Sha256::digest(&bytes).into());
+    let (mut text, encoding) = Encoding::decode(bytes, read_as)?;
     let endings = if text.contains("\r\n") {
         let mixed = text
             .split_inclusive('\n')
@@ -127,7 +133,8 @@ pub fn load(path: &Path) -> io::Result<Document> {
     Ok(Document {
         path: Some(path.to_owned()),
         text,
-        format: Format { bom, endings },
+        format: Format { encoding, endings },
+        read_as,
         version,
     })
 }
@@ -152,11 +159,6 @@ impl Format {
             return Err(io::Error::other(FileProblem::MixedEndings));
         }
         replace_file(path, expected, |file| {
-            let mut digest = Sha256::new();
-            if self.bom {
-                file.write_all("\u{feff}".as_bytes())?;
-                digest.update("\u{feff}".as_bytes());
-            }
             // Clipboard text may include CRLF even when the editor uses LF.
             let normalized;
             let text = if text.contains("\r\n") {
@@ -166,14 +168,19 @@ impl Format {
                 text
             };
             let crlf;
-            let bytes = if self.endings == Endings::CrLf {
+            let text = if self.endings == Endings::CrLf {
                 crlf = text.replace('\n', "\r\n");
-                crlf.as_bytes()
+                crlf.as_str()
             } else {
-                text.as_bytes()
+                text
             };
-            file.write_all(bytes)?;
-            digest.update(bytes);
+            let bytes = self.encoding.encode(text)?;
+            let bom = self.encoding.bom();
+            file.write_all(bom)?;
+            file.write_all(&bytes)?;
+            let mut digest = Sha256::new();
+            digest.update(bom);
+            digest.update(&bytes);
             Ok(Version::Content(digest.finalize().into()))
         })
     }
@@ -378,5 +385,95 @@ mod tests {
         fs::set_permissions(&path, permissions).unwrap();
         assert!(result.is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "原文");
+    }
+}
+
+#[cfg(test)]
+mod encoding_tests {
+    use super::*;
+
+    #[test]
+    fn editing_preserves_source_encoding_and_hashes_the_written_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("旧工程.cpp");
+        for (bytes, text, suffix) in [
+            (&b"\xd6\xd0\xce\xc4\r\n"[..], "中文\n", &b"!"[..]),
+            (b"\x94\x39\xfc\x36\n", "😀\n", b"!"),
+            (
+                b"\xff\xfe\x2d\x4e\x3d\xd8\x00\xde\x0d\0\x0a\0",
+                "中😀\n",
+                b"!\0",
+            ),
+            (
+                b"\xfe\xff\x4e\x2d\xd8\x3d\xde\x00\x00\x0a",
+                "中😀\n",
+                b"\0!",
+            ),
+            (b"a\0b\0c\0", "abc", b"!\0"),
+            (b"\0a\0b\0c", "abc", b"\0!"),
+            (b"\xff\xfe", "", b"!\0"),
+            (b"\xfe\xff\xfe\xff", "\u{feff}", b"\0!"),
+        ] {
+            fs::write(&path, bytes).unwrap();
+            let doc = load(&path).unwrap();
+            assert_eq!(doc.text, text);
+            assert_eq!(doc.version, Version::read(&path).unwrap());
+            let result = doc
+                .format
+                .write_checked(&path, &format!("{text}!"), Some(doc.version))
+                .unwrap();
+            let WriteOutcome::Saved(version) = result else {
+                panic!("false conflict")
+            };
+            assert_eq!(version, Version::read(&path).unwrap());
+            assert_eq!(fs::read(&path).unwrap(), [bytes, suffix].concat());
+        }
+    }
+
+    #[test]
+    fn malformed_input_and_lossy_gbk_saves_leave_disk_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a");
+        for bytes in [
+            &b"\xff\xfeA"[..],
+            b"\xfe\xff\xd8\x00",
+            b"\xff\xfe\0\xdc",
+            b"\xef\xbb\xbf\xd6\xd0",
+            b"\x81",
+        ] {
+            fs::write(&path, bytes).unwrap();
+            assert_eq!(load(&path).unwrap_err().kind(), io::ErrorKind::InvalidData);
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+        fs::write(&path, b"\xd6\xd0").unwrap();
+        let doc = load(&path).unwrap();
+        assert!(doc.format.write(&path, "中😀").is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"\xd6\xd0");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn explicit_reading_requires_matching_bom_and_valid_byte_sequences() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a");
+        for (bytes, choice) in [
+            (&b"\x94\x39\xfc\x36"[..], Encoding::Gbk),
+            (b"\xff\xfe\x61\x00", Encoding::Utf16Be),
+            (b"\xef\xbb\xbfOK", Encoding::Gbk),
+            (b"\x2d\x4e\x87", Encoding::Utf16Le),
+            (b"\x81\x30", Encoding::Gb18030),
+        ] {
+            fs::write(&path, bytes).unwrap();
+            assert_eq!(
+                load_as(&path, Some(choice)).unwrap_err().kind(),
+                io::ErrorKind::InvalidData
+            );
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+        fs::write(&path, b"\x4e\x2d\x65\x87").unwrap();
+        let doc = load_as(&path, Some(Encoding::Utf16Be)).unwrap();
+        assert_eq!(doc.text, "中文");
+        doc.format.write(&path, "文中").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"\x65\x87\x4e\x2d");
     }
 }

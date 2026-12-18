@@ -42,7 +42,7 @@ fn read_only_text_cannot_be_overwritten(cx: &mut TestAppContext) {
     let doc = Document {
         text: "保留".into(),
         format: crate::document::Format {
-            bom: false,
+            encoding: Default::default(),
             endings: crate::document::Endings::Mixed,
         },
         ..Document::default()

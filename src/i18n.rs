@@ -60,6 +60,11 @@ messages! {
     replace: "替换", "Replace";
     view: "视图", "View";
     encoding: "编码", "Encoding";
+    open_as: "按编码打开…", "Open with Encoding…";
+    reload_as: "按编码重新打开", "Reopen with Encoding";
+    detect_encoding: "自动识别", "Auto Detect";
+    save_encoding: "保存编码", "Save with Encoding";
+    line_endings: "换行符", "Line Endings";
     language: "语言", "Language";
     tools: "工具", "Tools";
     help: "帮助", "Help";
@@ -183,7 +188,9 @@ messages! {
     save_picker_failed: "无法打开保存对话框。", "Could not open the save dialog.";
     already_open: "文件已在其他标签中打开，请换一个路径。", "File open in another tab.\nChoose a different path.";
     save_failed: "保存失败，请重试或另存为。", "Save failed. Try Save As.";
-    invalid_encoding: "暂不支持该文件的编码，请使用 UTF-8 文本。", "Unsupported encoding. Use UTF-8.";
+    invalid_encoding: "无法按此编码读取。请在“编码”\n菜单试用 UTF-8、GBK、\nGB18030 或 UTF-16。", "Cannot decode this file.\nIn Encoding, try UTF-8, GBK,\nGB18030 or UTF-16.";
+    cannot_gbk: "GBK 不支持部分字符。\n请改用 UTF-8 或 GB18030。", "GBK cannot encode this text.\nTry UTF-8 or GB18030.";
+    cannot_gb18030: "GB18030 无法无损保存。\n请改用 UTF-8。", "Cannot save as GB18030.\nTry UTF-8.";
     not_found: "文件不存在。", "File not found.";
     not_file: "请选择普通文件，暂不支持目录或设备。", "Choose a regular file.";
     mixed_read_only: "文件混用换行符，仅供读取。", "Mixed line endings. Read-only.";
@@ -228,6 +235,8 @@ impl UiLanguage {
             FileProblem::NotFile => self.not_file(),
             FileProblem::MixedEndings => self.mixed_read_only(),
             FileProblem::ReadOnly => self.target_read_only(),
+            FileProblem::Unrepresentable(crate::document::Encoding::Gbk) => self.cannot_gbk(),
+            FileProblem::Unrepresentable(_) => self.cannot_gb18030(),
         }
     }
 

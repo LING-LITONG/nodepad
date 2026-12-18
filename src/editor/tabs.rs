@@ -97,7 +97,7 @@ impl Buffer {
     }
 
     pub(super) fn is_dirty(&self, cx: &App) -> bool {
-        self.save_bom != self.document.format.bom
+        self.save_format != self.document.format
             || self.text.read(cx).text() != self.document.text.as_str()
     }
 }

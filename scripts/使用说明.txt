@@ -1,9 +1,17 @@
-Nodepad {version}  ·  新版界面与主题
+Nodepad {version}  ·  文件编码与换行转换
 
 Windows x64  解压后双击 nodepad.exe，或将 main.cpp 拖到程序图标上。此试用版未经签名，Windows 原生验收待完成。
 Linux x86_64  在解压目录执行 ./nodepad main.cpp。需要图形桌面和文件选择服务。X11 下拼音切换偶尔失败。
 在“帮助”菜单核对版本号。界面语言在“文件 → 设置…”中切换，按 Esc 返回正文。
 To switch to English, choose 文件 → 设置… → English. Switch back via File → Settings… → 简体中文.
+
+文件编码与换行
+打开 gbk.txt、gb18030.txt、utf16-le.txt 和 utf16-be.txt。首行均含“中文”，GB18030 样本另有一个笑脸。
+显示异常时，选择“编码 → 按编码重新打开”。尚未打开的文件用“按编码打开…”。无 BOM 时自动识别可能有歧义。
+点击底栏编码，选择“保存编码”下的目标格式。点击底栏 LF 或 CRLF 改换行。按 Ctrl+S 写入，Ctrl+Shift+S 可另存副本。
+GBK 无法表示笑脸，保存会提示失败并保留修改。改用 UTF-8 或 GB18030 后可重试。混合换行文件只读。
+Use Encoding → Open with Encoding or Reopen with Encoding to read a file. Choose the output
+under Save with Encoding and click LF or CRLF to change line endings. Save As keeps the original.
 
 界面与主题
 在“视图 → 工具栏”选择紧凑、完整或隐藏。按 F11 切换专注模式。文件树按目录列出已打开的标签。
@@ -23,7 +31,7 @@ Ctrl+F 查找，Ctrl+H 替换，可选区分大小写或全词。按 Enter / Shi
 在 main.cpp 第 10 行点击 message，按 Ctrl+D 逐个选词，Ctrl+Shift+L 全选同词，Esc 恢复单光标。
 Alt+单击添加光标。点击第 9 行行号旁的箭头折叠函数。Ctrl+/ 切换行注释，Alt+↑ 或 Alt+↓ 移动代码行。
 试试 hello.py 的自动缩进、settings.json 的高亮和中文路径示例。点击底栏语言名称可临时切换语法。
-仅支持 UTF-8 和 UTF-8 BOM，保留 LF 或 CRLF。混合换行文件只读。更改编码选项后需保存才会写入。
+支持 UTF-8、GBK、GB18030 和 UTF-16 LE / BE。UTF-8 和 UTF-16 的保存项可选有无 BOM。
 Open main.cpp, press Ctrl+G and enter 12. Edit the return value, save with Ctrl+S and reopen to check.
 Ctrl+F finds text. Ctrl+H replaces it. Ctrl+D selects the next word and Alt+click adds a cursor.
-Only UTF-8 with or without BOM is supported. Files with mixed line endings open read-only.
+Use UTF-8, GBK, GB18030 or UTF-16 LE / BE. Files with mixed line endings open read-only.

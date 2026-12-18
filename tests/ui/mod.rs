@@ -7,6 +7,7 @@ mod appearance;
 mod buttons;
 mod chrome;
 mod close;
+mod encoding;
 mod external;
 mod files;
 mod focus;
