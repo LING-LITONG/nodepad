@@ -322,12 +322,12 @@ Windows x64 MSVC 目标在 Wine 9 的 GPUI 模拟窗口中使用 English、紧�
 
 ## 2026-12-18 · 正则替换引用不存在的捕获组
 
-**已完成** · 0.8.1 开发版 · Ubuntu 24.04.5、GPUI 模拟窗口
+**已完成** · 0.8.1 · `84f928d` · Ubuntu 24.04.5、GPUI 模拟窗口
 
 对 `x1 x2` 查找 `x(\d)`，设置替换值 `$2`，启用正则。预期提示未知捕获组并保护正文。初版未显示错误，直接交给底层展开会把不存在的组当成空串。增加引用校验，原文保持不变时仍可导航。两目标的 [regex_unknown_capture_never_deletes_matches_and_recovers](../tests/ui/search.rs) 回归通过，Linux 英文桌面也验证了修正后可继续替换。
 
 ## 2026-12-18 · 正则按钮没有图标
 
-**已完成** · 0.8.1 开发版 · Ubuntu 24.04.5 X11 和 Wine 12.0-rc2
+**已完成** · 0.8.1 · `84f928d` · Ubuntu 24.04.5 X11 和 Wine 12.0-rc2
 
 运行初次解压程序，按 `Ctrl+H`。预期全词按钮旁显示 `.*`，实际可点击但图标为空。补充 `window_icons_are_available_offline` 断言后在 `Regex` 上失败。将图标加入 [AppAssets](../src/main.rs) 使用的资源清单后，两目标测试通过。重打包后在两个隔离桌面复查，均显示图标，见[查找栏](images/2026-12-18-windows-0.8.1-regex.png)。Windows 原生仍待验收。
