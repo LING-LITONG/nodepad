@@ -375,3 +375,11 @@ Windows x64 MSVC 目标在 Wine 9 的 GPUI 模拟窗口中使用 English、紧�
 **待确认** · 1.0.0-rc.1 · Ubuntu 24.04.5、无头 Sway、GTK 桌面文件选择服务 · `d6649c9`
 
 在中文文件中输入一个字符，按 Ctrl+Shift+S，在文件名框按 Esc。预期取消并回到编辑器。实测用虚拟键盘按 Esc 后，Sway 窗口树仍列出 Save File，后续 Ctrl+S 没有写回原文件。改为持续连接同一虚拟键盘仍可复现。点击 Cancel 后原件未变，未保存标记保留，随后 Ctrl+S 成功写回，中文、BOM 和 CRLF 均正确。编辑器自己的关闭提示可以用 Esc 取消。待实体键盘和其他桌面环境复测。
+
+## 2026-12-19 · 程序没有图标
+
+**待验收** · 1.0.0-rc.1 图标修复版 · `codex/app-icon`
+
+用户反馈程序没有图标。查看 1.0.0-rc.1（`d6649c9`）的 `nodepad.exe`，在 Ubuntu 上运行 `llvm-readobj --coff-resources` 只看到 MANIFEST。纸飞机只在编辑器标题栏绘制。预期资源管理器、任务栏和切换窗口时也能辨认 Nodepad。
+
+已将九种尺寸的纸飞机嵌入 Windows 图标组 1，并为 Linux 补充窗口图标和桌面入口。相同命令核对解压后的 EXE，九个 ICON、GROUP_ICON 1、MANIFEST 均存在。Wine 窗口和 Linux X11 窗口的图标与对应尺寸的源图逐像素一致。见[复测记录](WORK_LOG.md#2026-12-19--程序图标)。待 Windows 实机复测资源管理器、任务栏、Alt+Tab 和高缩放显示。

@@ -39,5 +39,14 @@ tempfile = "3"
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = ["Win32_UI_WindowsAndMessaging"] }
 
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62.2", features = ["Win32_System_LibraryLoader"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+
 [dev-dependencies]
 gpui-kit = { version = "1.0.0", features = ["test-support"] }
+
+[build-dependencies]
+embed-resource = "3"

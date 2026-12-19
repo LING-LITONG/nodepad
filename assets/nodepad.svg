@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="tile" x1=".2" y1="0" x2=".8" y2="1">
+      <stop stop-color="#20ae92"/>
+      <stop offset="1" stop-color="#065360"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="0" y2="1">
+      <stop stop-color="#8be6c3"/>
+      <stop offset="1" stop-color="#073e47"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#tile)" stroke="url(#edge)" stroke-width="2"/>
+  <!-- The paper plane from src/nodepad.svg, with the underside of the fold shaded. -->
+  <g transform="translate(14 16) scale(4)">
+    <path fill="#fffdf4" d="M22.7 2.9 19 21a1.5 1.5 0 0 1-2.35.9l-6.1-4.48L8.1 20v-5.16L18.64 5.9 5.96 13.37l-4.1-1.8a1.25 1.25 0 0 1 0-2.3L20.9 1.45a1.32 1.32 0 0 1 1.8 1.45Z"/>
+    <path fill="#8fe3c5" d="M8.1 14.84 10.55 17.42 8.1 20Z"/>
+  </g>
+</svg>

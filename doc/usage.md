@@ -19,6 +19,8 @@
 
 ## 试用 Windows x64 版
 
+图标修复版的 `nodepad.exe` 自带青绿色纸飞机图标，单独复制程序即可保留图标。此前同版本的试用包没有这个图标。
+
 Windows 和 Linux 试用包均包含以下示例及可导入的 `Lilac.json`。建议在解压目录的副本中试用。
 
 1. 解压 `releases/1.0.0-rc.1/Nodepad-Windows-x64.zip`。双击 `nodepad.exe`，按 `Ctrl+O` 选择同目录的 `main.cpp`。也可以把文件拖到窗口或程序图标上。
@@ -274,6 +276,15 @@ Windows 使用系统对话框。Linux 可直接点按钮，或按 `Tab`、`Shift
 ## Linux 试用注意事项
 
 - 解压 `releases/1.0.0-rc.1/Nodepad-Linux-x86_64.tar.gz`，进入 `nodepad-1.0.0-rc.1`，在图形桌面的终端运行 `./nodepad main.cpp`。该包在 Ubuntu 24.04 x86_64 构建，依赖系统图形库、字体和桌面服务。
+- X11 窗口自带图标。要让应用菜单和 Wayland 桌面识别图标，可在含 `nodepad.desktop` 的解压目录执行以下命令。需确保桌面会话的 `PATH` 包含 `~/.local/bin`。命令会更新当前用户同名的程序和桌面文件。
+
+  ```sh
+  data="${XDG_DATA_HOME:-$HOME/.local/share}"
+  install -Dm755 nodepad "$HOME/.local/bin/nodepad"
+  install -Dm644 nodepad.png "$data/icons/hicolor/128x128/apps/nodepad.png"
+  install -Dm644 nodepad.desktop "$data/applications/nodepad.desktop"
+  ```
+
 - `Ctrl+O`、首次保存和另存为需要桌面文件选择服务。在 Ubuntu 24.04 上用 GTK 文件选择器验证过。
 - X11 下使用 Fcitx5 拼音时，刚启动的窗口偶尔无法切换到中文。输入前请确认候选词出现，遇到问题可先粘贴中文。
 - [保存与关闭提示](#保存与关闭提示)支持键盘操作。打开和另存为仍使用桌面提供的文件选择器。若 [Wayland 下的另存框](issues.md#2026-12-18--wayland-的-gtk-另存文件框按-esc-后仍然打开)按 `Esc` 后仍在，请点击“取消”。

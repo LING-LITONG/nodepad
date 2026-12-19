@@ -4487,8 +4487,10 @@ name = "nodepad"
 version = "1.0.0-rc.1"
 dependencies = [
  "dirs 6.0.0",
+ "embed-resource",
  "encoding_rs",
  "gpui-kit",
+ "image",
  "regex",
  "serde",
  "serde_json",

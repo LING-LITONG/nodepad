@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Nodepad
+Exec=nodepad %F
+Icon=nodepad
+StartupWMClass=nodepad
+Terminal=false
+Categories=Utility;TextEditor;

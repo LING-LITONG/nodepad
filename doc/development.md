@@ -179,6 +179,14 @@ Windows 目标自动化测试用 Wine 9 运行。窗口检查用 Xvfb 和 Wine 1
 - Linux 打开对话框、首次保存和另存为需要桌面文件选择服务。此次在 Ubuntu 24.04 上用会话 D-Bus、`xdg-desktop-portal` 和 `xdg-desktop-portal-gtk` 验证。X11 使用 Xvfb 和 Openbox，Wayland 使用无头 Sway 并禁用 Xwayland。检查时用临时目录保存，分别比对原件和副本的字节。具体覆盖范围见[工作日志](WORK_LOG.md#2026-12-16--020-linux-原生版验证)。
 - 本地按版本放到 `releases/<版本号>/`，保存独立的 `nodepad.exe`、Windows 试用 ZIP、Linux 试用 tar.gz 和 Git 源码归档。项目的 `.gitignore` 已排除 `/target/` 和 `/releases/`，克隆后按同一目录组织试用包即可。打包时核对版本号与 `Cargo.toml` 一致，并对比解压后程序与构建产物。
 
+### 程序图标
+
+[程序图标](../assets/nodepad.svg)沿用[标题栏纸飞机](../src/nodepad.svg)。改图后从 SVG 分别导出 16、20、24、32、40、48、64、128、256 像素的透明 RGBA PNG，打包为[多尺寸 ICO](../assets/nodepad.ico)，将同一份 128 像素 PNG 保存为 [nodepad.png](../assets/nodepad.png)。这些产物随源码提交，普通构建无需图像工具。
+
+- Windows 的 [build.rs](../build.rs) 按目标系统编译[资源文件](../assets/nodepad.rc)。GPUI 按编号 1 加载图标组。运行 `llvm-readobj --coff-resources nodepad.exe`，核对 GROUP_ICON 1、九个 ICON 和原有 MANIFEST。用 `cargo test --locked windows_can_load_the_gpui_window_icon` 在 Windows 目标检查实际加载。
+- Linux 用 `cargo test --locked linux_window_has_an_offline_icon_and_desktop_id` 检查窗口选项。在 X11 用 `xprop WM_CLASS _NET_WM_ICON` 核对窗口。Wayland 依靠应用 ID `nodepad` 匹配[桌面文件](../assets/nodepad.desktop)，见[安装说明](usage.md#linux-试用注意事项)。
+- 打包时检查两端程序均包含 128 像素 PNG 的原始字节，可拦截没有图标的同版本旧程序。仍需单独核对 Windows 资源组及原生桌面显示。
+
 ### 生成试用包
 
 从 0.7.1 开始，在 Linux x86_64 上用 Python 3.11 或更高版本的标准库[打包](../scripts/package.py)。先按[交叉构建步骤](#交叉构建与试用包验证)准备好工具链与着色器，确保两次构建与打包使用同一 `CARGO_TARGET_DIR`。以下命令在项目根目录执行。

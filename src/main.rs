@@ -112,11 +112,7 @@ fn main() {
                 initial_size.height = initial_size.height.min(area.height * 0.94).max(px(220.));
             }
             let bounds = Bounds::centered(None, initial_size, cx);
-            let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(360.), px(220.))),
-                ..TitleBar::window_options()
-            };
+            let options = window_options(bounds);
             let opening = gpui_kit::open_window(options, cx, move |window, cx| {
                 cx.new(|cx| {
                     let mut editor = editor::Editor::start(initial, ui, window, cx);
@@ -135,6 +131,24 @@ fn main() {
             })
             .detach();
         });
+}
+
+fn window_options(bounds: Bounds<gpui_kit::Pixels>) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_min_size: Some(size(px(360.), px(220.))),
+        // Wayland matches nodepad.desktop by app ID. X11 reads the pixels directly.
+        #[cfg(target_os = "linux")]
+        app_id: Some("nodepad".into()),
+        #[cfg(target_os = "linux")]
+        icon: image::load_from_memory_with_format(
+            include_bytes!("../assets/nodepad.png"),
+            image::ImageFormat::Png,
+        )
+        .ok()
+        .map(|image| image.into_rgba8().into()),
+        ..TitleBar::window_options()
+    }
 }
 
 fn report_window_error(message: &str) {
@@ -196,6 +210,44 @@ fn open_as(path: &Path, encoding: Option<document::Encoding>) -> Result<Document
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_can_load_the_gpui_window_icon() {
+        use windows::{
+            Win32::{
+                System::LibraryLoader::GetModuleHandleW,
+                UI::WindowsAndMessaging::{IMAGE_ICON, LR_DEFAULTSIZE, LR_SHARED, LoadImageW},
+            },
+            core::PCWSTR,
+        };
+
+        // SAFETY: Like GPUI, use the current executable and MAKEINTRESOURCEW(1).
+        // Windows owns the shared icon for the lifetime of this process.
+        unsafe {
+            let module = GetModuleHandleW(None).unwrap();
+            LoadImageW(
+                Some(module.into()),
+                PCWSTR(std::ptr::without_provenance(1)),
+                IMAGE_ICON,
+                0,
+                0,
+                LR_DEFAULTSIZE | LR_SHARED,
+            )
+            .expect("GPUI should find icon group 1");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_window_has_an_offline_icon_and_desktop_id() {
+        let options = window_options(Bounds::default());
+        assert_eq!(options.app_id.as_deref(), Some("nodepad"));
+        let icon = options.icon.expect("embedded PNG should decode");
+        assert_eq!(icon.dimensions(), (128, 128));
+        assert_eq!(icon.get_pixel(0, 0)[3], 0);
+        assert_eq!(icon.get_pixel(64, 64)[3], 255);
+    }
 
     #[test]
     fn starts_untitled_without_a_path() {

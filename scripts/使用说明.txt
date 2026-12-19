@@ -2,6 +2,12 @@ Nodepad {version}  ·  候选版
 
 Windows x64  解压后双击 nodepad.exe，或将 main.cpp 拖到程序图标上。此试用版未经签名，Windows 原生验收待完成。
 Linux x86_64  在解压目录执行 ./nodepad main.cpp。需要图形桌面和文件选择服务。X11 下拼音切换偶尔失败。
+Windows 程序和 Linux X11 窗口内置纸飞机图标。Linux 如需应用菜单入口，请确认桌面 PATH 包含 ~/.local/bin，在解压目录运行以下命令安装或更新当前用户的副本。
+data="${{XDG_DATA_HOME:-$HOME/.local/share}}"
+install -Dm755 nodepad "$HOME/.local/bin/nodepad"
+install -Dm644 nodepad.png "$data/icons/hicolor/128x128/apps/nodepad.png"
+install -Dm644 nodepad.desktop "$data/applications/nodepad.desktop"
+
 在“帮助”菜单核对版本号。界面语言在“文件 → 设置…”中切换，按 Esc 返回正文。
 To switch to English, choose 文件 → 设置… → English. Switch back via File → Settings… → 简体中文.
 

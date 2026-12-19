@@ -18,9 +18,10 @@ class PackageTest(unittest.TestCase):
         self.version = tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"]
         self.windows = self.target / "x86_64-pc-windows-msvc/release/nodepad.exe"
         self.linux = self.target / "release/nodepad"
+        self.icon = (ROOT / "assets/nodepad.png").read_bytes()
         for path, magic in ((self.windows, b"MZ"), (self.linux, b"\x7fELF")):
             path.parent.mkdir(parents=True)
-            path.write_bytes(magic + f"Nodepad  {self.version}".encode())
+            path.write_bytes(magic + self.icon + f"Nodepad  {self.version}".encode())
         self.linux.chmod(0o755)
 
     def test_packages_preserve_samples_and_exclude_unrelated_files(self):
@@ -38,7 +39,12 @@ class PackageTest(unittest.TestCase):
             tarfile.open(out / "Nodepad-Linux-x86_64.tar.gz") as linux,
         ):
             self.assertCountEqual(win.namelist(), examples | {"nodepad.exe"})
-            self.assertCountEqual(linux.getnames(), [prefix + f for f in examples | {"nodepad"}])
+            linux_files = {"nodepad", "nodepad.desktop", "nodepad.png"}
+            self.assertCountEqual(linux.getnames(), [prefix + f for f in examples | linux_files])
+            desktop = linux.extractfile(prefix + "nodepad.desktop").read().decode().splitlines()
+            self.assertIn("Icon=nodepad", desktop)
+            self.assertIn("Exec=nodepad %F", desktop)
+            self.assertEqual(linux.extractfile(prefix + "nodepad.png").read(), self.icon)
             self.assertTrue(linux.getmember(prefix + "nodepad").mode & 0o111)
             self.assertEqual(win.read("nodepad.exe"), (out / "nodepad.exe").read_bytes())
             for name in examples - {"使用说明.txt"}:
@@ -72,3 +78,13 @@ class PackageTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             package(self.target, self.output)
         self.assertFalse((self.output / self.version).exists())
+
+    def test_same_version_without_icon_is_rejected(self):
+        for path in (self.windows, self.linux):
+            with self.subTest(binary=path.name):
+                original = path.read_bytes()
+                path.write_bytes(original.replace(self.icon, b""))
+                with self.assertRaisesRegex(ValueError, "icon"):
+                    package(self.target, self.output)
+                self.assertFalse((self.output / self.version).exists())
+                path.write_bytes(original)
